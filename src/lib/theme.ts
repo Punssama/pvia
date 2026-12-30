@@ -1,32 +1,41 @@
 import {createContext, useContext, useEffect, useState} from 'react';
+import {THEMES, type Colors, type Tone} from './themes';
 
-export type ThemeChoice = 'auto' | 'light' | 'dark';
-const KEY = 'my-via-theme';
-const dark = matchMedia('(prefers-color-scheme: dark)');
+const system = matchMedia('(prefers-color-scheme: dark)');
+export const ColorsContext = createContext<Colors>(THEMES[0].dark);
+export const useColors = () => useContext(ColorsContext);
 
-export const ThemeContext = createContext<'light' | 'dark'>('light');
-export const useTheme = () => useContext(ThemeContext);
-
-export const useThemeChoice = () => {
-  const [choice, setChoice] = useState<ThemeChoice>(() => {
-    const saved = localStorage.getItem(KEY);
-    return saved === 'light' || saved === 'dark' ? saved : 'auto';
+export const useTheme = () => {
+  const [id, setId] = useState(() => localStorage.getItem('my-via-palette') ?? THEMES[0].id);
+  // Chưa kéo thanh trượt lần nào thì theo hệ điều hành
+  const [chosen, setChosen] = useState<Tone | undefined>(() => {
+    const saved = localStorage.getItem('my-via-theme');
+    return saved === 'light' || saved === 'dark' ? saved : undefined;
   });
-  const [system, setSystem] = useState(dark.matches);
+  const [systemDark, setSystemDark] = useState(system.matches);
   useEffect(() => {
-    const listen = () => setSystem(dark.matches);
-    dark.addEventListener('change', listen);
-    return () => dark.removeEventListener('change', listen);
+    const listen = () => setSystemDark(system.matches);
+    system.addEventListener('change', listen);
+    return () => system.removeEventListener('change', listen);
   }, []);
-  const theme: 'light' | 'dark' = choice === 'auto' ? (system ? 'dark' : 'light') : choice;
-  // Đặt ngay lúc render để cảnh 3D đọc đúng màu mới trong effect của nó
-  document.documentElement.style.colorScheme = theme;
+
+  const tone: Tone = chosen ?? (systemDark ? 'dark' : 'light');
+  const theme = THEMES.find((t) => t.id === id) ?? THEMES[0];
+  const colors = theme[tone];
+  const root = document.documentElement.style;
+  root.colorScheme = tone;
+  for (const [name, value] of Object.entries(colors))
+    root.setProperty('--' + name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()), value);
+
   return {
-    theme,
-    choice,
-    setChoice: (c: ThemeChoice) => {
-      localStorage.setItem(KEY, c);
-      setChoice(c);
+    theme, tone, colors,
+    setTheme: (next: string) => {
+      localStorage.setItem('my-via-palette', next);
+      setId(next);
+    },
+    setTone: (next: Tone) => {
+      localStorage.setItem('my-via-theme', next);
+      setChosen(next);
     },
   };
 };

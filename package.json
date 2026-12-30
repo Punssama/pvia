@@ -12,7 +12,7 @@
     "deploy": "./deploy.sh"
   },
   "dependencies": {
-    "@fontsource/be-vietnam-pro": "^6.0.1",
+    "@fontsource-variable/nunito": "^6.0.1",
     "@the-via/reader": "^1.14.5",
     "lucide-react": "^1.97.0",
     "react": "^19.3.1",

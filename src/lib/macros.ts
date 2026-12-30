@@ -1,3 +1,5 @@
+import {t} from './i18n';
+
 /**
  * Macro viết dạng chữ, cùng cú pháp với VIA:
  *   xin chao           gõ nguyên văn
@@ -28,9 +30,9 @@ export const encodeMacro = (text: string, dict: MacroDict, protocol: number): nu
   const action = (kind: number, code: string) => {
     const byte = dict.toByte(code);
     if (byte === undefined || byte === 0)
-      throw new MacroSyntaxError(`Không hiểu mã phím "${code}"`);
+      throw new MacroSyntaxError(t(`Không hiểu mã phím "${code}"`, `Unknown keycode "${code}"`));
     if (byte > 0xff)
-      throw new MacroSyntaxError(`"${code}" không dùng được trong macro, chỉ nhận phím cơ bản`);
+      throw new MacroSyntaxError(t(`"${code}" không dùng được trong macro, chỉ nhận phím cơ bản`, `"${code}" cannot be used in a macro, only basic keys can`));
     out.push(...(protocol >= 11 ? [PREFIX] : []), kind, byte);
   };
 
@@ -44,27 +46,27 @@ export const encodeMacro = (text: string, dict: MacroDict, protocol: number): nu
       const c = text.charCodeAt(i);
       // Firmware gõ macro theo bảng ASCII; các byte 1-4 là mã điều khiển
       if (c > 0x7e || (c < 0x20 && c !== 0x0a && c !== 0x09))
-        throw new MacroSyntaxError(`Macro chỉ gõ được ký tự ASCII, không gõ được "${text[i]}"`);
+        throw new MacroSyntaxError(t(`Macro chỉ gõ được ký tự ASCII, không gõ được "${text[i]}"`, `Macros can only type ASCII, not "${text[i]}"`));
       out.push(c);
       continue;
     }
     const end = text.indexOf('}', i);
-    if (end < 0) throw new MacroSyntaxError('Thiếu dấu } đóng khối phím');
+    if (end < 0) throw new MacroSyntaxError(t('Thiếu dấu } đóng khối phím', 'A key block is missing its closing }'));
     const body = text.slice(i + 1, end).replace(/\s+/g, '');
     i = end;
-    if (!body) throw new MacroSyntaxError('Khối {} đang rỗng. Muốn gõ dấu { thì viết \\{');
+    if (!body) throw new MacroSyntaxError(t('Khối {} đang rỗng. Muốn gõ dấu { thì viết \\{', 'Empty {} block. To type a { write \\{'));
     if (/^\d+$/.test(body)) {
       if (!supportsDelay(protocol))
-        throw new MacroSyntaxError('Firmware này không hỗ trợ độ trễ trong macro');
-      if (+body > 9999) throw new MacroSyntaxError('Độ trễ tối đa là 9999 ms');
+        throw new MacroSyntaxError(t('Firmware này không hỗ trợ độ trễ trong macro', 'This firmware does not support delays in macros'));
+      if (+body > 9999) throw new MacroSyntaxError(t('Độ trễ tối đa là 9999 ms', 'The longest delay is 9999 ms'));
       out.push(PREFIX, DELAY, ...[...String(+body)].map((c) => c.charCodeAt(0)), DELAY_END);
       continue;
     }
     const sign = body[0] === '+' || body[0] === '-' ? body[0] : '';
     const codes = body.slice(sign.length).split(',').filter(Boolean);
-    if (!codes.length) throw new MacroSyntaxError(`Khối {${body}} không có mã phím`);
+    if (!codes.length) throw new MacroSyntaxError(t(`Khối {${body}} không có mã phím`, `Block {${body}} has no keycode`));
     if (sign) {
-      if (codes.length > 1) throw new MacroSyntaxError(`{${body}}: chỉ giữ/nhả một phím mỗi khối`);
+      if (codes.length > 1) throw new MacroSyntaxError(t(`{${body}}: chỉ giữ/nhả một phím mỗi khối`, `{${body}}: hold or release one key per block`));
       action(sign === '+' ? DOWN : UP, codes[0]);
     } else if (codes.length === 1) {
       action(TAP, codes[0]);

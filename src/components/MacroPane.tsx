@@ -1,4 +1,5 @@
 import {useMemo, useRef, useState} from 'react';
+import {getLang, t} from '../lib/i18n';
 import type {Keyboard} from '../lib/keyboard';
 import {supportsDelay} from '../lib/macros';
 
@@ -14,11 +15,11 @@ export function MacroPane({kb, macros, save}: Props) {
   const check = useMemo(() => {
     try {
       const used = kb.encodeMacros(draft).length;
-      return {used, error: used > capacity ? 'Tổng các macro vượt quá bộ nhớ của bàn phím' : ''};
+      return {used, error: used > capacity ? t('Tổng các macro vượt quá bộ nhớ của bàn phím', 'The macros do not fit in the keyboard') : ''};
     } catch (e) {
       return {used: undefined, error: (e as Error).message};
     }
-  }, [kb, draft, capacity]);
+  }, [kb, draft, capacity, getLang()]);
 
   const dirty = draft.some((m, i) => m !== macros[i]);
   const edit = (text: string) => setDraft(draft.map((m, i) => (i === index ? text : m)));
@@ -33,9 +34,9 @@ export function MacroPane({kb, macros, save}: Props) {
     ['Tab', '{KC_TAB}'],
     ['Ctrl+C', '{KC_LCTL,KC_C}'],
     ['Ctrl+V', '{KC_LCTL,KC_V}'],
-    ['Giữ Shift', '{+KC_LSFT}'],
-    ['Nhả Shift', '{-KC_LSFT}'],
-    ...(supportsDelay(kb.protocol) ? [['Chờ 200 ms', '{200}']] : []),
+    [t('Giữ Shift', 'Hold Shift'), '{+KC_LSFT}'],
+    [t('Nhả Shift', 'Release Shift'), '{-KC_LSFT}'],
+    ...(supportsDelay(kb.protocol) ? [[t('Chờ 200 ms', 'Wait 200 ms'), '{200}']] : []),
   ];
 
   return (
@@ -51,10 +52,10 @@ export function MacroPane({kb, macros, save}: Props) {
           </button>
         ))}
       </div>
-      <label htmlFor="macro">Nội dung M{index}</label>
+      <label htmlFor="macro">{t('Nội dung', 'Contents of')} M{index}</label>
       <textarea
         id="macro" ref={area} rows={5} spellCheck={false}
-        placeholder="Gõ chữ bình thường, phím đặc biệt đặt trong ngoặc: {KC_LCTL,KC_C}"
+        placeholder={t('Gõ chữ bình thường, phím đặc biệt đặt trong ngoặc: {KC_LCTL,KC_C}', 'Type text as usual, put special keys in braces: {KC_LCTL,KC_C}')}
         value={draft[index]} onChange={(e) => edit(e.target.value)}
       />
       <div className="chips">
@@ -73,20 +74,22 @@ export function MacroPane({kb, macros, save}: Props) {
             setSaving(false);
           }}
         >
-          {saving ? 'Đang ghi…' : 'Ghi vào bàn phím'}
+          {saving ? t('Đang ghi…', 'Saving…') : t('Ghi vào bàn phím', 'Save to keyboard')}
         </button>
         <button type="button" disabled={!dirty || saving} onClick={() => setDraft(macros)}>
-          Bỏ thay đổi
+          {t('Bỏ thay đổi', 'Discard changes')}
         </button>
         {check.error ? (
           <span className="error-text">{check.error}</span>
         ) : (
-          <span className="muted">Đã dùng {check.used}/{capacity} byte</span>
+          <span className="muted">{t('Đã dùng', 'Used')} {check.used}/{capacity} {t('byte', 'bytes')}</span>
         )}
       </div>
       <p className="muted">
-        Để chạy macro, sang mục Keymap và gán M{index} (nhóm Macro) cho một phím. Macro lưu dạng chữ
-        thường trong bàn phím, đừng dùng để cất mật khẩu.
+        {t(
+          `Để chạy macro, sang mục Keymap và gán M${index} (nhóm Macro) cho một phím. Macro lưu dạng chữ thường trong bàn phím, đừng dùng để cất mật khẩu.`,
+          `To run it, go to Keymap and assign M${index} (Macro group) to a key. Macros are stored as plain text on the keyboard, so do not keep passwords in them.`,
+        )}
       </p>
     </div>
   );

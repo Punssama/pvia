@@ -1,4 +1,5 @@
 import {definitionName, encoderIds, type Definition} from './definitions';
+import {t} from './i18n';
 import type {Keycodes} from './keycodes';
 
 /** Cùng định dạng với nút Save của usevia.app, dùng qua lại được. */
@@ -44,12 +45,12 @@ export const readBackup = (
   try {
     file = JSON.parse(text);
   } catch {
-    throw new Error('File sao lưu không phải JSON hợp lệ.');
+    throw new Error(t('File sao lưu không phải JSON hợp lệ.', 'The backup is not valid JSON.'));
   }
   if (!file?.vendorProductId || !Array.isArray(file.layers))
-    throw new Error('Đây không phải file sao lưu keymap của VIA.');
+    throw new Error(t('Đây không phải file sao lưu keymap của VIA.', 'This is not a VIA keymap backup.'));
   if (file.vendorProductId !== d.vendorProductId)
-    throw new Error(`File này dành cho bàn phím khác: ${file.name}.`);
+    throw new Error(t(`File này dành cho bàn phím khác: ${file.name}.`, `This backup is for another keyboard: ${file.name}.`));
 
   const unknown = new Set<string>();
   const parse = (code: string) => {
@@ -62,10 +63,13 @@ export const readBackup = (
   const size = d.matrix.rows * d.matrix.cols;
   if (file.layers.length > current.layers.length)
     throw new Error(
-      `File có ${file.layers.length} layer, bàn phím chỉ có ${current.layers.length}.`,
+      t(
+        `File có ${file.layers.length} layer, bàn phím chỉ có ${current.layers.length}.`,
+        `The file has ${file.layers.length} layers, the keyboard only has ${current.layers.length}.`,
+      ),
     );
   if (file.layers.some((l) => l.length !== size))
-    throw new Error('Số phím trong file không khớp với bàn phím.');
+    throw new Error(t('Số phím trong file không khớp với bàn phím.', 'The number of keys does not match this keyboard.'));
 
   const layers = current.layers.map((old, i) => file.layers[i]?.map(parse) ?? old);
   const encoders = current.encoders.map((row, layer) =>
@@ -75,7 +79,7 @@ export const readBackup = (
     }),
   );
   if (unknown.size)
-    throw new Error(`Có mã phím bàn phím này không hiểu: ${[...unknown].slice(0, 6).join(', ')}`);
+    throw new Error(t('Có mã phím bàn phím này không hiểu: ', 'This keyboard does not know these keycodes: ') + [...unknown].slice(0, 6).join(', '));
 
   const macros = current.macros.map((old, i) => file.macros?.[i] ?? old);
   return {layers, encoders, macros};

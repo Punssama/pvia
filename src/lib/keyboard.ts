@@ -4,8 +4,10 @@ import {
   type Definition,
 } from './definitions';
 import type {Snapshot} from './backup';
+import {t} from './i18n';
 import {Keycodes} from './keycodes';
 import {decodeMacros, encodeMacros} from './macros';
+import {lightControls} from './light';
 import {addressOf, collectControls, resolveMenus, type MenuNode} from './menus';
 import {ViaProtocol} from './protocol';
 import {packBits, unpackBits} from '../vendor/via/bit-pack';
@@ -19,6 +21,7 @@ export type KeyboardState = Snapshot & {
 export class Keyboard {
   private saveTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
+  private touched = -Infinity;
   private pending = new Map<string, number[]>();
 
   private constructor(
@@ -37,12 +40,12 @@ export class Keyboard {
     onProgress: (text: string) => void,
   ): Promise<Keyboard> {
     const protocol = await proto.protocolVersion();
-    if (protocol < 7) throw new Error(`Firmware dùng giao thức VIA ${protocol}, quá cũ.`);
+    if (protocol < 7) throw new Error(t(`Firmware dùng giao thức VIA ${protocol}, quá cũ.`, `This firmware uses VIA protocol ${protocol}, which is too old.`));
     const layerCount = await proto.layerCount(protocol);
 
     const layers: number[][] = [];
     for (let l = 0; l < layerCount; l++) {
-      onProgress(`Đang đọc layer ${l + 1}/${layerCount}`);
+      onProgress(t(`Đang đọc layer ${l + 1}/${layerCount}`, `Reading layer ${l + 1}/${layerCount}`));
       layers.push(await proto.readLayer(definition.matrix, l, protocol));
     }
 
@@ -55,7 +58,7 @@ export class Keyboard {
       encoders.push(row);
     }
 
-    onProgress('Đang đọc macro');
+    onProgress(t('Đang đọc macro', 'Reading macros'));
     let macroCount = 0;
     let macroSize = 0;
     let macroBytes: number[] = [];
@@ -73,7 +76,7 @@ export class Keyboard {
       macros: macroCount,
     });
 
-    onProgress('Đang đọc cài đặt đèn');
+    onProgress(t('Đang đọc cài đặt đèn', 'Reading lighting'));
     const options = layoutOptions(definition);
     const choices = options.length
       ? unpackBits(await proto.getLayoutOptions(), options.map((o) => o.choices.length))
@@ -112,6 +115,7 @@ export class Keyboard {
    * Khi kéo nhanh hơn tốc độ USB, các giá trị trung gian bị bỏ, chỉ gửi giá trị mới nhất.
    */
   async setCustom(address: number[], value: number[]) {
+    this.touched = performance.now();
     const id = address.join();
     const busy = this.pending.has(id);
     this.pending.set(id, value);
@@ -133,6 +137,19 @@ export class Keyboard {
     );
   }
 
+  /**
+   * Đọc lại cài đặt đèn, để bắt kịp khi người dùng đổi đèn bằng phím Fn.
+   * Bỏ qua nếu vừa chỉnh trên trang, tránh ghi đè giá trị đang kéo.
+   */
+  async readLights(): Promise<Record<string, number[]> | undefined> {
+    const recent = () => this.pending.size > 0 || performance.now() - this.touched < 1000;
+    if (recent()) return undefined;
+    const out: Record<string, number[]> = {};
+    for (const c of lightControls(this.menus))
+      out[c.content[0] as string] = await this.proto.getCustom(addressOf(c)!, 32);
+    return recent() ? undefined : out;
+  }
+
   encodeMacros(macros: string[]) {
     return encodeMacros(macros, this.keycodes, this.protocol);
   }
@@ -141,9 +158,9 @@ export class Keyboard {
     // Kiểm tra macro trước khi ghi bất cứ thứ gì
     const macroBytes = s.macros.length ? this.encodeMacros(s.macros) : [];
     if (macroBytes.length > Math.max(0, this.macroSize - 1))
-      throw new Error('Macro trong file dài hơn bộ nhớ của bàn phím.');
+      throw new Error(t('Macro trong file dài hơn bộ nhớ của bàn phím.', 'The macros in this file do not fit in the keyboard.'));
     await this.proto.writeKeymap(this.definition.matrix, s.layers, this.protocol, (r) =>
-      onProgress(`Đang ghi keymap ${Math.round(r * 100)}%`),
+      onProgress(t('Đang ghi keymap', 'Writing keymap') + ` ${Math.round(r * 100)}%`),
     );
     for (const [layer, row] of s.encoders.entries())
       for (const id of Object.keys(row).map(Number)) {
@@ -151,7 +168,7 @@ export class Keyboard {
         await this.proto.setEncoder(layer, id, true, row[id][1]);
       }
     if (s.macros.length) {
-      onProgress('Đang ghi macro');
+      onProgress(t('Đang ghi macro', 'Writing macros'));
       await this.proto.writeMacroBytes(macroBytes);
     }
   }

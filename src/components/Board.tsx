@@ -1,60 +1,129 @@
-import {Box, RotateCcw, Square} from 'lucide-react';
-import {lazy, Suspense, useState, type ReactNode} from 'react';
+import type {VIAKey} from '@the-via/reader';
+import {RotateCcw} from 'lucide-react';
+import {useEffect, useRef, useState} from 'react';
+import type {BoardScene, KeyLook} from '../lib/board3d';
+import {visibleKeys, type Definition} from '../lib/definitions';
+import {t} from '../lib/i18n';
 import type {Light} from '../lib/light';
-import {useTheme} from '../lib/theme';
-import {KeyboardView, type KeyboardViewProps} from './KeyboardView';
+import {useColors} from '../lib/theme';
 
-const Board3D = lazy(() => import('./Board3D'));
-const KEY = 'my-via-view';
+export const keyId = (k: VIAKey) => (k.row >= 0 ? `${k.row},${k.col}` : `e${k.ei}`);
 
-export type BoardProps = KeyboardViewProps & {
+type Props = {
+  definition: Definition;
+  choices: number[];
+  label: (key: VIAKey) => string;
+  title?: (key: VIAKey) => string;
+  tone?: (key: VIAKey) => KeyLook['tone'];
+  onSelect?: (key: VIAKey) => void;
   light?: Light;
-  animateLight?: boolean;
+  /** Đèn sáng hết cỡ, dùng ở mục Đèn */
+  showcase?: boolean;
   /** Đổi giá trị này thì các phím nhún một lượt */
   wave?: number;
+  /** Báo mỗi khi có phím vật lý được nhấn. Trả về hàm huỷ đăng ký. */
+  onPress?: (listener: (id: string) => void) => () => void;
 };
 
-export function Board({controls, ...props}: BoardProps & {controls?: ReactNode}) {
-  const theme = useTheme();
-  // Màn hình hẹp mặc định 2D: phím 3D quá nhỏ để chạm
-  const [is3D, set3D] = useState(() => {
-    const saved = localStorage.getItem(KEY);
-    return saved ? saved === '3d' : innerWidth > 800;
-  });
+export function Board(props: Props) {
+  const {definition, choices, label, title, tone, onSelect, light, showcase, wave, onPress} = props;
+  const colors = useColors();
+  const host = useRef<HTMLDivElement>(null);
+  const latest = useRef(props);
+  latest.current = props;
+  const [scene, setScene] = useState<BoardScene>();
   const [failed, setFailed] = useState(false);
-  const [view, setView] = useState(0);
-  const choose = (on: boolean) => {
-    localStorage.setItem(KEY, on ? '3d' : '2d');
-    set3D(on);
-  };
-  const flat = <KeyboardView {...props} />;
-  const show3D = is3D && !failed;
+  const layout = choices.join();
+  const keys = visibleKeys(definition, choices).filter((k) => !k.d);
+
+  useEffect(() => {
+    let made: BoardScene | undefined;
+    let alive = true;
+    // three.js nặng nên chỉ tải khi cần
+    import('../lib/board3d')
+      .then(async ({BoardScene}) => {
+        await document.fonts.load("700 40px 'Nunito Variable'", 'aĐạ').catch(() => {});
+        if (!alive) return;
+        made = new BoardScene(
+          host.current!,
+          visibleKeys(definition, choices).filter((k) => !k.d).map((key) => ({id: keyId(key), key})),
+          definition.layouts.width,
+          definition.layouts.height,
+        );
+        made.onHover = (k) => {
+          if (host.current) host.current.title = (k && latest.current.title?.(k)) ?? '';
+        };
+        setScene(made);
+      })
+      .catch((e) => {
+        console.warn('3D:', e);
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+      setScene(undefined);
+      made?.dispose();
+    };
+  }, [definition, layout]);
+
+  const interactive = !!onSelect;
+  useEffect(() => {
+    if (scene) scene.onPick = interactive ? (k) => latest.current.onSelect?.(k) : undefined;
+  }, [scene, interactive]);
+  useEffect(() => scene?.setPalette(colors), [scene, colors]);
+  useEffect(() => {
+    scene?.setKeys(keys.map((k) => ({id: keyId(k), text: label(k), tone: tone?.(k) ?? ''})));
+  });
+  const lightKey = JSON.stringify(light);
+  useEffect(() => scene?.setLight(light, !!showcase), [scene, lightKey, showcase]);
+  useEffect(() => (scene && onPress ? onPress((id) => scene.hit(id)) : undefined), [scene, onPress]);
+  const lastWave = useRef(wave);
+  useEffect(() => {
+    if (lastWave.current !== wave) scene?.wave();
+    lastWave.current = wave;
+  }, [scene, wave]);
+
   return (
-    <section className="stage">
-      <div className="toolbar">
-        <div className="toolbar-main">{controls}</div>
-        <div className="segmented" role="group" aria-label="Kiểu hiển thị">
-          {show3D && (
-            <button type="button" className="ghost" onClick={() => setView(view + 1)} title="Kéo chuột để xoay bàn phím">
-              <RotateCcw size={16} /> Góc nhìn gốc
-            </button>
-          )}
-          <button type="button" aria-pressed={!show3D} onClick={() => choose(false)}>
-            <Square size={16} /> 2D
+    <div className="stage">
+      {!failed && (
+        <>
+          <div
+            ref={host}
+            className={`board3d ${scene ? 'ready' : ''}`}
+            role="img"
+            aria-label={t('Bàn phím 3D', '3D keyboard')}
+            style={{aspectRatio: `${definition.layouts.width + 1.5} / ${definition.layouts.height + 0.9}`}}
+          />
+          <button
+            type="button" className="reset-view quiet" onClick={() => scene?.resetView()}
+            aria-label={t('Đặt lại góc nhìn', 'Reset view')}
+            title={t('Đặt lại góc nhìn. Kéo chuột trên bàn phím để xoay.', 'Reset view. Drag the keyboard to rotate it.')}
+          >
+            <RotateCcw size={18} />
           </button>
-          <button type="button" aria-pressed={show3D} disabled={failed} onClick={() => choose(true)}>
-            <Box size={16} /> 3D
-          </button>
-        </div>
-      </div>
-      {show3D ? (
-        <Suspense fallback={flat}>
-          <Board3D {...props} theme={theme} view={view} onFail={() => setFailed(true)} />
-        </Suspense>
-      ) : (
-        flat
+        </>
       )}
-      {failed && <p className="muted center">Trình duyệt này không mở được WebGL nên chỉ có bản 2D.</p>}
-    </section>
+      {failed && (
+        <p className="notice warn">
+          {t(
+            'Trình duyệt không mở được WebGL nên không vẽ được bàn phím 3D. Bạn vẫn chọn phím được ở danh sách dưới.',
+            'This browser could not start WebGL, so the 3D keyboard is unavailable. You can still pick keys from the list below.',
+          )}
+        </p>
+      )}
+      {/* Cho người dùng phím Tab hoặc trình đọc màn hình; hiện hẳn ra khi không có WebGL */}
+      {onSelect && (
+        <div className={failed ? 'key-list' : 'sr-only'}>
+          {keys.map((k) => (
+            <button
+              key={keyId(k)} type="button" title={title?.(k)} aria-pressed={tone?.(k) === 'selected'}
+              onClick={() => onSelect(k)} onFocus={() => scene?.focus(keyId(k))} onBlur={() => scene?.focus()}
+            >
+              {label(k).replace('\n', ' ') || t('Trống', 'None')}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

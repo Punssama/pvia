@@ -10,6 +10,8 @@ import {
   type VIAKey,
 } from '@the-via/reader';
 
+import {t} from './i18n';
+
 export type Definition = VIADefinitionV2 | VIADefinitionV3;
 
 export type StoredDefinition = {
@@ -31,10 +33,10 @@ type SchemaError = {instancePath?: string; dataPath?: string; message?: string; 
 
 const explain = (errors: SchemaError[] | null | undefined): string[] => {
   const lines = (errors ?? []).map((e) => {
-    const where = e.instancePath || e.dataPath || '(gốc)';
-    if (e.keyword === 'required') return `Thiếu trường "${e.params?.missingProperty}" tại ${where}`;
+    const where = e.instancePath || e.dataPath || t('gốc', 'the top level');
+    if (e.keyword === 'required') return t(`Thiếu trường "${e.params?.missingProperty}" tại ${where}`, `Missing "${e.params?.missingProperty}" at ${where}`);
     if (e.keyword === 'additionalProperties')
-      return `Trường lạ "${e.params?.additionalProperty}" tại ${where}`;
+      return t(`Trường lạ "${e.params?.additionalProperty}" tại ${where}`, `Unknown field "${e.params?.additionalProperty}" at ${where}`);
     return `${where}: ${e.message}`;
   });
   return [...new Set(lines)].slice(0, 8);
@@ -54,13 +56,16 @@ export const parseDefinition = (text: string): Pick<StoredDefinition, 'id' | 've
   try {
     json = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch (e) {
-    throw new DefinitionError([`File không phải JSON hợp lệ: ${(e as Error).message}`]);
+    throw new DefinitionError([t('File không phải JSON hợp lệ: ', 'Not valid JSON: ') + (e as Error).message]);
   }
   if (!json || typeof json !== 'object' || Array.isArray(json))
-    throw new DefinitionError(['File không chứa một định nghĩa bàn phím.']);
+    throw new DefinitionError([t('File không chứa một định nghĩa bàn phím.', 'This file does not contain a keyboard definition.')]);
   if (Array.isArray(json.layers) && 'vendorProductId' in json)
     throw new DefinitionError([
-      'Đây là file sao lưu keymap, không phải file định nghĩa. Dùng nó ở mục "Sao lưu".',
+      t(
+        'Đây là file sao lưu keymap, không phải file định nghĩa. Dùng nó ở mục "Sao lưu".',
+        'This is a keymap backup, not a definition. Use it under "Backup".',
+      ),
     ]);
 
   const v2 = 'lighting' in json;
@@ -104,7 +109,7 @@ export const encoderIds = (d: Definition) =>
 export const layoutOptions = (d: Definition) =>
   (d.layouts.labels ?? []).map((label) =>
     typeof label === 'string'
-      ? {name: label, choices: ['Tắt', 'Bật'], toggle: true}
+      ? {name: label, choices: [t('Tắt', 'Off'), t('Bật', 'On')], toggle: true}
       : {name: label[0], choices: label.slice(1), toggle: false},
   );
 

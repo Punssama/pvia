@@ -1,4 +1,5 @@
 import {useRef} from 'react';
+import {t} from '../lib/i18n';
 
 type Props = {onSave: () => void; onLoad: (file: File) => void};
 
@@ -8,17 +9,17 @@ export function BackupPane({onSave, onLoad}: Props) {
     <div className="pane narrow">
       <div className="row">
         <span>
-          Lưu keymap, núm xoay và macro ra file
-          <small>Cùng định dạng với usevia.app, dùng qua lại được.</small>
+          {t('Lưu keymap, núm xoay và macro ra file', 'Save keymap, knob and macros to a file')}
+          <small>{t('Cùng định dạng với usevia.app, dùng qua lại được.', 'Same format as usevia.app, so files work in both.')}</small>
         </span>
-        <button type="button" className="primary" onClick={onSave}>Tải bản sao lưu</button>
+        <button type="button" className="primary" onClick={onSave}>{t('Tải bản sao lưu', 'Download backup')}</button>
       </div>
       <div className="row">
         <span>
-          Khôi phục từ file
-          <small>Ghi đè toàn bộ keymap đang có trên bàn phím.</small>
+          {t('Khôi phục từ file', 'Restore from a file')}
+          <small>{t('Ghi đè toàn bộ keymap đang có trên bàn phím.', 'Overwrites the whole keymap on the keyboard.')}</small>
         </span>
-        <button type="button" onClick={() => input.current!.click()}>Chọn file</button>
+        <button type="button" onClick={() => input.current!.click()}>{t('Chọn file', 'Choose file')}</button>
         <input
           ref={input} type="file" accept=".json,application/json" hidden
           onChange={(e) => {

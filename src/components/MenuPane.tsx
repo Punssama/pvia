@@ -11,8 +11,11 @@ import {
   type Control,
   type MenuNode,
 } from '../lib/menus';
+import {t, vendor} from '../lib/i18n';
+import {isReactive} from '../lib/leds';
 import {toCss as css, type Light} from '../lib/light';
 import {Board} from './Board';
+import {Switch} from './Switch';
 import {CodeInput} from './KeycodePicker';
 
 type Props = {
@@ -28,12 +31,12 @@ const Color = ({value, onChange}: {value: number[]; onChange: (v: number[]) => v
     <div className="color">
       <span className="swatch" style={{background: css(h, s)}} />
       <input
-        type="range" min={0} max={255} value={h} aria-label="Sắc màu"
+        type="range" min={0} max={255} value={h} aria-label={t('Sắc màu', 'Hue')}
         style={{background: `linear-gradient(90deg,${hues})`}}
         onChange={(e) => onChange([+e.target.value, s])}
       />
       <input
-        type="range" min={0} max={255} value={s} aria-label="Độ đậm"
+        type="range" min={0} max={255} value={s} aria-label={t('Độ đậm', 'Saturation')}
         style={{background: `linear-gradient(90deg,#fff,${css(h, 255)})`}}
         onChange={(e) => onChange([h, +e.target.value])}
       />
@@ -51,10 +54,10 @@ function Field({c, kb, values, setValue}: Props & {c: Control}) {
   if (c.type === 'button')
     return (
       <button type="button" onClick={() => void kb.proto.setCustom(address, [c.options?.[0] ?? 1])}>
-        Thực hiện
+        {t('Thực hiện', 'Run')}
       </button>
     );
-  if (!value) return <span className="muted">Firmware không trả về giá trị này</span>;
+  if (!value) return <span className="muted">{t('Firmware không trả về giá trị này', 'The firmware does not report this value')}</span>;
 
   switch (c.type) {
     case 'range': {
@@ -63,7 +66,7 @@ function Field({c, kb, values, setValue}: Props & {c: Control}) {
       return (
         <div className="range">
           <input
-            type="range" min={min} max={max} value={v} aria-label={c.label}
+            type="range" min={min} max={max} value={v} aria-label={vendor(c.label)}
             onChange={(e) => set(encodeRange(+e.target.value, max))}
           />
           <output>{v}</output>
@@ -72,14 +75,11 @@ function Field({c, kb, values, setValue}: Props & {c: Control}) {
     }
     case 'toggle':
       return (
-        <input
-          type="checkbox" role="switch" aria-label={c.label} checked={isToggled(c, value)}
-          onChange={(e) => set(toggleBytes(c, e.target.checked))}
-        />
+        <Switch label={vendor(c.label)} checked={isToggled(c, value)} onChange={(on) => set(toggleBytes(c, on))} />
       );
     case 'dropdown':
       return (
-        <select aria-label={c.label} value={value[0]} onChange={(e) => set([+e.target.value])}>
+        <select aria-label={vendor(c.label)} value={value[0]} onChange={(e) => set([+e.target.value])}>
           {dropdownOptions(c).map((o) => (
             <option key={o.value} value={o.value}>
               {o.label.replace(/_/g, ' ')}
@@ -102,7 +102,7 @@ function Field({c, kb, values, setValue}: Props & {c: Control}) {
       return <span>{new TextDecoder().decode(new Uint8Array(end < 0 ? value : value.slice(0, end)))}</span>;
     }
     default:
-      return <span className="muted">Chưa hỗ trợ loại “{c.type}”</span>;
+      return <span className="muted">{t('Chưa hỗ trợ loại', 'Unsupported control')} “{c.type}”</span>;
   }
 }
 
@@ -112,14 +112,14 @@ function Nodes({nodes, ...rest}: Props & {nodes: (MenuNode | Control)[]}) {
     if (isControl(n))
       return (
         <div className="row" key={i}>
-          <span>{n.label}</span>
+          <span>{vendor(n.label)}</span>
           <Field c={n} {...rest} />
         </div>
       );
     const inner = <Nodes key={i} nodes={n.content} {...rest} />;
     return n.label ? (
       <section className="group" key={i}>
-        <h3>{n.label}</h3>
+        <h3>{vendor(n.label)}</h3>
         {inner}
       </section>
     ) : (
@@ -132,8 +132,14 @@ export function MenuPane({
   menu,
   light,
   choices,
+  onPress,
   ...props
-}: Props & {menu: MenuNode; light?: Light; choices: number[]}) {
+}: Props & {
+  menu: MenuNode;
+  light?: Light;
+  choices: number[];
+  onPress?: (listener: (id: string) => void) => () => void;
+}) {
   return (
     <>
       {light && (
@@ -142,9 +148,18 @@ export function MenuPane({
           choices={choices}
           label={() => ''}
           light={light}
-          animateLight
-          controls={<span className="muted">Bản 3D mô phỏng gần đúng màu và độ sáng.</span>}
+          showcase
+          onPress={onPress}
         />
+      )}
+      {light && (
+        <p className="caption muted">
+          {!light.known
+            ? t('Chưa mô phỏng được hiệu ứng này nên đang hiện màu tĩnh.', 'This effect cannot be simulated yet, so a solid color is shown.')
+            : isReactive(light.effect)
+              ? t('Hiệu ứng này sáng theo phím bạn gõ. Thử gõ vài phím.', 'This effect reacts to typing. Try pressing a few keys.')
+              : t('Mô phỏng theo công thức của QMK với cài đặt đọc từ bàn phím.', 'Simulated with QMK’s formulas and the settings read from your keyboard.')}
+        </p>
       )}
       <div className="pane narrow">
         <Nodes nodes={menu.content} {...props} />

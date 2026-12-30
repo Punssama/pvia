@@ -1,4 +1,5 @@
 import type {Definition} from './definitions';
+import {t} from './i18n';
 import {getBasicKeyDict} from '../vendor/via/key-to-byte/dictionary-store';
 import deprecated from '../vendor/via/key-to-byte/deprecated-keycodes';
 import {
@@ -14,19 +15,20 @@ import {
 
 export type KeycodeGroup = {id: string; label: string; keycodes: IKeycode[]};
 
-const LABELS: Record<string, string> = {
-  basic: 'Cơ bản',
-  iso_jis: 'ISO/JIS',
-  modifiers: 'Phím bổ trợ',
-  media: 'Media',
-  mouse: 'Chuột',
-  macro: 'Macro',
-  layers: 'Layer',
-  special: 'Đặc biệt',
-  lighting: 'Đèn',
-  custom: 'Của hãng',
-  other: 'Khác',
+const LABELS: Record<string, [string, string]> = {
+  basic: ['Cơ bản', 'Basic'],
+  iso_jis: ['ISO/JIS', 'ISO/JIS'],
+  modifiers: ['Phím bổ trợ', 'Modifiers'],
+  media: ['Media', 'Media'],
+  mouse: ['Chuột', 'Mouse'],
+  macro: ['Macro', 'Macro'],
+  layers: ['Layer', 'Layers'],
+  special: ['Đặc biệt', 'Special'],
+  lighting: ['Đèn', 'Lighting'],
+  custom: ['Của hãng', 'Vendor'],
+  other: ['Khác', 'Other'],
 };
+export const groupLabel = (g: KeycodeGroup) => (LABELS[g.id] ? t(...LABELS[g.id]) : g.label);
 
 export class Keycodes {
   readonly dict: Record<string, number>;
@@ -79,7 +81,7 @@ export class Keycodes {
       .concat(getOtherMenu(this.dict))
       .map((g) => ({
         id: g.id,
-        label: LABELS[g.id] ?? g.label,
+        label: g.label,
         keycodes: g.keycodes.filter(known),
       }))
       .filter((g) => g.keycodes.length > 0);

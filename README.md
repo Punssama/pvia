@@ -31,6 +31,13 @@ vendor ID của bạn), rồi chạy `sudo udevadm control --reload && sudo udev
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="36b0", TAG+="uaccess"
 ```
 
+## Đèn trên bàn phím 3D
+
+VIA không cho đọc màu từng LED. Trang đọc hiệu ứng, màu, tốc độ, độ sáng từ bàn phím mỗi giây rồi tính
+lại bằng công thức của QMK, nên đổi đèn bằng phím Fn thì trang cũng đổi theo. Hiệu ứng phản ứng theo
+phím gõ dùng phím bạn nhấn thật. Nhịp của hiệu ứng có thể lệch với bàn phím, và firmware của hãng có
+thể sửa công thức.
+
 ## Pin
 
 Giao thức VIA không có lệnh đọc pin. Trang đọc % pin qua Battery Service của Bluetooth, nên chỉ có
@@ -53,7 +60,9 @@ báo).
 | `src/lib/keycodes.ts` | Đổi qua lại giữa số và mã `KC_…` |
 | `src/lib/macros.ts` | Cú pháp macro |
 | `src/lib/battery.ts` | Đọc pin qua Bluetooth, tìm phím xem pin của hãng |
-| `src/lib/board3d.ts`, `light.ts` | Bàn phím 3D (three.js) và mô phỏng đèn |
+| `src/lib/board3d.ts` | Bàn phím 3D (three.js) |
+| `src/lib/leds.ts`, `light.ts` | Mô phỏng hiệu ứng đèn, chuyển từ QMK |
+| `src/lib/themes.ts`, `i18n.ts` | Bảng màu và hai ngôn ngữ |
 | `src/lib/menus.ts`, `expression.ts` | Menu đèn của hãng và điều kiện `showIf` |
 | `src/vendor/via/` | Chép từ the-via/app |
 
@@ -68,7 +77,12 @@ VIA_HIDRAW=/dev/hidraw3 VIA_JSON=test/fixtures/cidoo-qk75.json npm test
 - Chỉnh đèn với file định nghĩa v2 (keymap và macro vẫn dùng được).
 - Màu từng phím (`color-palette`), ràng buộc giữa các thanh trượt (`constraints`), nạp firmware.
 
+## Thiết kế
+
+Quy ước giao diện ở [DESIGN.md](DESIGN.md).
+
 ## Giấy phép
 
-GPL-3.0, vì dùng `@the-via/reader` và một phần mã của [the-via/app](https://github.com/the-via/app).
+GPL-3.0, vì dùng `@the-via/reader` và một phần mã của [the-via/app](https://github.com/the-via/app); hiệu ứng đèn
+chuyển từ [qmk_firmware](https://github.com/qmk/qmk_firmware) (GPL-2.0-or-later).
 Nếu công khai một bản sửa đổi, bạn phải công khai mã nguồn kèm theo.

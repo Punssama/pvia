@@ -1,3 +1,5 @@
+import {t} from './i18n';
+
 /**
  * Giao thức VIA: gói 32 byte trên HID usage page 0xFF60 / usage 0x61.
  * Firmware chép lại các byte lệnh ở đầu gói trả lời, ta dựa vào đó để ghép
@@ -71,12 +73,12 @@ export class ViaProtocol {
           else if (data[0] === UNHANDLED)
             reject(
               new UnsupportedCommandError(
-                `Firmware không hỗ trợ lệnh 0x${bytes[0].toString(16)}`,
+                t('Firmware không hỗ trợ lệnh', 'Firmware does not support command') + ` 0x${bytes[0].toString(16)}`,
               ),
             );
         });
         timer = setTimeout(
-          () => reject(new Error('Bàn phím không trả lời. Thử rút ra cắm lại.')),
+          () => reject(new Error(t('Bàn phím không trả lời. Thử rút ra cắm lại.', 'The keyboard is not answering. Try unplugging it and plugging it back in.'))),
           this.timeoutMs,
         );
       });
@@ -179,7 +181,7 @@ export class ViaProtocol {
     const perRow = Math.ceil(cols / 8);
     const rowsPerQuery = Math.floor(CHUNK / perRow);
     if (protocol < 12 && rows > rowsPerQuery)
-      throw new UnsupportedCommandError('Firmware này không đọc được ma trận lớn như vậy.');
+      throw new UnsupportedCommandError(t('Firmware này không đọc được ma trận lớn như vậy.', 'This firmware cannot report a matrix this large.'));
     const out: boolean[] = [];
     for (let start = 0; start < rows; start += rowsPerQuery) {
       const args = protocol >= 12 ? [start] : [];
@@ -232,7 +234,10 @@ export class ViaProtocol {
     const total = await this.macroSize();
     // Byte cuối của bộ nhớ là cờ "đang ghi", không dùng cho dữ liệu
     if (bytes.length > total - 1)
-      throw new Error(`Macro dài ${bytes.length} byte, bàn phím chỉ chứa được ${total - 1}.`);
+      throw new Error(t(
+        `Macro dài ${bytes.length} byte, bàn phím chỉ chứa được ${total - 1}.`,
+        `The macros need ${bytes.length} bytes, the keyboard only holds ${total - 1}.`,
+      ));
     const flag = (v: number) => this.command(Cmd.MACRO_SET, hi(total - 1), lo(total - 1), 1, v);
     await this.command(Cmd.MACRO_RESET);
     await flag(0xff);

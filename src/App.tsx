@@ -3,14 +3,17 @@ import {BackupPane} from './components/BackupPane';
 import {DefinitionsPane, type UploadResult} from './components/DefinitionsPane';
 import {
   FileJson, HardDriveDownload, Keyboard as KeyboardIcon, LayoutTemplate, Lightbulb, SlidersHorizontal,
-  SquareMousePointer, Usb, Workflow,
+  SquareMousePointer, Workflow,
 } from 'lucide-react';
 import {Board} from './components/Board';
 import {DevicePane} from './components/DevicePane';
 import {Sidebar, type Connection, type NavItem} from './components/Sidebar';
 import {connectBattery, type Battery} from './lib/battery';
 import {readLight} from './lib/light';
-import {ThemeContext, useThemeChoice} from './lib/theme';
+import {getLang, saveLang, setLang, t, vendor, type Lang} from './lib/i18n';
+import {isReactive} from './lib/leds';
+import {watchMatrix} from './lib/matrix';
+import {ColorsContext, useTheme} from './lib/theme';
 import {KeymapPane} from './components/KeymapPane';
 import {LayoutOptions} from './components/LayoutPane';
 import {MacroPane} from './components/MacroPane';
@@ -62,7 +65,8 @@ export function App() {
   const [latency, setLatency] = useState<number | 'lost'>();
   const [battery, setBattery] = useState<Battery>({status: 'idle'});
   const stopBattery = useRef<() => void>(undefined);
-  const {theme, choice, setChoice} = useThemeChoice();
+  const {theme, tone, colors, setTheme, setTone} = useTheme();
+  const [lang, chooseLang] = useState<Lang>(getLang);
   const loadId = useRef(0);
 
   const deviceId = device && vendorProductId(device);
@@ -115,7 +119,7 @@ export function App() {
     setBusy('');
     if (!device || !stored) return;
     try {
-      setBusy('Đang kết nối');
+      setBusy(t('Đang kết nối', 'Connecting'));
       const kb = await Keyboard.load(await connect(device), stored.definition, (t) => {
         if (current()) setBusy(t);
       });
@@ -138,9 +142,14 @@ export function App() {
         try {
           const parsed = parseDefinition(await file.text());
           await saveDefinition({...parsed, source: 'file', fileName: file.name, addedAt: Date.now()});
-          const lines = [`Đã nhận ${definitionName(parsed.definition)} (${formatId(parsed.id)}).`];
+          const lines = [`${t('Đã nhận', 'Added')} ${definitionName(parsed.definition)} (${formatId(parsed.id)}).`];
           if (deviceId !== undefined && parsed.id !== deviceId)
-            lines.push(`Bàn phím đang cắm có mã ${formatId(deviceId)}, nên file này không áp dụng cho nó.`);
+            lines.push(
+              t(
+                `Bàn phím đang cắm có mã ${formatId(deviceId)}, nên file này không áp dụng cho nó.`,
+                `The connected keyboard is ${formatId(deviceId)}, so this file does not apply to it.`,
+              ),
+            );
           out.push({file: file.name, ok: true, lines});
         } catch (e) {
           out.push({
@@ -203,10 +212,12 @@ export function App() {
 
   const searchOfficial = async () => {
     setError('');
-    setBusy('Đang tra kho VIA');
+    setBusy(t('Đang tra kho VIA', 'Searching the VIA library'));
     try {
       const found = await fetchOfficial(deviceId!);
-      if (!found) throw new Error('Kho VIA không có bàn phím này. Hãy tải file JSON của hãng lên.');
+      if (!found) throw new Error(
+          t('Kho VIA không có bàn phím này. Hãy tải file JSON của hãng lên.', 'The VIA library does not have this keyboard. Upload the vendor’s JSON file instead.'),
+        );
       await saveDefinition(found);
       await refreshDefinitions();
     } catch (e) {
@@ -266,6 +277,45 @@ export function App() {
   }, [kb]);
 
   const light = useMemo(() => kb && state && readLight(kb.menus, state.values), [kb, state?.values]);
+  const lit = !!light && (tab === 'keymap' || tab.startsWith('menu'));
+
+  // Theo kịp khi người dùng đổi đèn bằng phím Fn ngay trên bàn phím
+  useEffect(() => {
+    if (!kb || !lit) return;
+    let alive = true;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      const values = await kb.readLights().catch(() => undefined);
+      if (!alive || !values) return;
+      setSession((s) => {
+        if (!s || Object.entries(values).every(([k, v]) => String(v) === String(s.state.values[k]))) return s;
+        return {...s, state: {...s.state, values: {...s.state.values, ...values}}};
+      });
+    }, 1000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [kb, lit]);
+
+  // Hiệu ứng phản ứng cần biết phím vật lý nào vừa được nhấn
+  const pressListeners = useRef(new Set<(id: string) => void>());
+  const onPress = useCallback((listener: (id: string) => void) => {
+    pressListeners.current.add(listener);
+    return () => void pressListeners.current.delete(listener);
+  }, []);
+  const reacts = lit && isReactive(light.effect);
+  useEffect(() => {
+    if (!kb || !reacts) return;
+    const {cols} = kb.definition.matrix;
+    return watchMatrix(kb, (down, before) =>
+      down.forEach((v, i) => {
+        if (v && !before[i])
+          pressListeners.current.forEach((f) => f(`${Math.floor(i / cols)},${i % cols}`));
+      }),
+    );
+  }, [kb, reacts]);
+
   const connection: Connection = {
     state: !isSupported()
       ? 'unsupported'
@@ -284,7 +334,7 @@ export function App() {
   const restore = async (file: File) => {
     try {
       const snapshot = readBackup(await file.text(), kb!.definition, state!, kb!.keycodes);
-      if (!confirm(`Ghi đè keymap trên bàn phím bằng nội dung của ${file.name}?`)) return;
+      if (!confirm(t(`Ghi đè keymap trên bàn phím bằng nội dung của ${file.name}?`, `Overwrite the keymap on the keyboard with ${file.name}?`))) return;
       setError('');
       await kb!.restore(snapshot, setBusy);
       await load();
@@ -302,62 +352,90 @@ export function App() {
           {id: 'keymap', name: 'Keymap', icon: KeyboardIcon},
           ...kb.menus.map((m, i) =>
             m.label === 'Lighting'
-              ? {id: `menu${i}`, name: 'Đèn', icon: Lightbulb}
-              : {id: `menu${i}`, name: m.label ?? 'Cài đặt', icon: SlidersHorizontal},
+              ? {id: `menu${i}`, name: t('Đèn', 'Lighting'), icon: Lightbulb}
+              : {id: `menu${i}`, name: vendor(m.label ?? t('Cài đặt', 'Settings')), icon: SlidersHorizontal},
           ),
           ...(state.macros.length ? [{id: 'macro', name: 'Macro', icon: Workflow}] : []),
           ...(layoutOptions(kb.definition).length
             ? [{id: 'layout', name: 'Layout', icon: LayoutTemplate}]
             : []),
-          {id: 'test', name: 'Thử phím', icon: SquareMousePointer},
-          {id: 'backup', name: 'Sao lưu', icon: HardDriveDownload},
+          {id: 'test', name: t('Thử phím', 'Key test'), icon: SquareMousePointer},
+          {id: 'backup', name: t('Sao lưu', 'Backup'), icon: HardDriveDownload},
         ]
       : []),
-    {id: 'definitions', name: 'File định nghĩa', icon: FileJson},
-    {id: 'device', name: 'Thiết bị và pin', icon: Usb},
+    {id: 'definitions', name: t('File định nghĩa', 'Definitions'), icon: FileJson},
   ];
-  const active = items.some((x) => x.id === tab) ? tab : 'definitions';
+  const active = tab === 'device' || items.some((x) => x.id === tab) ? tab : 'definitions';
+  const heading =
+    items.find((x) => x.id === active)?.name ?? t('Thiết bị và pin', 'Device and battery');
 
   return (
-    <ThemeContext.Provider value={theme}>
+    <ColorsContext.Provider value={colors}>
       <Sidebar
         items={items}
         active={active}
         onNavigate={setTab}
         connection={connection}
         battery={battery}
-        devices={devices.map((d) => d.productName)}
-        deviceIndex={device ? devices.indexOf(device) : 0}
-        onDevice={(i) => setDevice(devices[i])}
-        onConnect={authorize}
-        choice={choice}
-        onTheme={setChoice}
+        themeId={theme.id}
+        onTheme={setTheme}
+        tone={tone}
+        onTone={setTone}
+        lang={lang}
+        onLang={(l) => {
+          setLang(l);
+          saveLang(l);
+          chooseLang(l);
+        }}
       />
 
       <main>
         <div className="page" key={active}>
-        <h2 className="page-title">{items.find((x) => x.id === active)!.name}</h2>
+        {active !== 'keymap' && (
+          <div className="page-head">
+            <h2>{heading}</h2>
+          </div>
+        )}
         {!isSupported() && (
           <p className="notice warn">
-            Trình duyệt này không có WebHID nên không nói chuyện được với bàn phím. Dùng Chrome, Edge,
-            Opera hoặc Brave trên máy tính, và mở trang qua https hoặc localhost. Bạn vẫn xem được file
-            định nghĩa ở đây.
+            {t(
+              'Trình duyệt này không có WebHID nên không nói chuyện được với bàn phím. Dùng Chrome, Edge, Opera hoặc Brave trên máy tính. Bạn vẫn xem được file định nghĩa ở đây.',
+              'This browser has no WebHID, so it cannot talk to keyboards. Use Chrome, Edge, Opera or Brave on a computer. You can still preview definition files here.',
+            )}
           </p>
         )}
+        {connection.state === 'offline' && (
+          <section className="welcome">
+            <div>
+              <h3>{t('Cắm bàn phím bằng cáp USB rồi kết nối', 'Plug in your keyboard over USB, then connect')}</h3>
+              <p className="muted">
+                {t(
+                  'Trình duyệt sẽ hỏi bạn chọn bàn phím. Lần sau trang tự nhận lại.',
+                  'Your browser will ask you to pick the keyboard. Next time it is recognized automatically.',
+                )}
+              </p>
+            </div>
+            <button type="button" className="primary" onClick={authorize}>
+              {t('Kết nối bàn phím', 'Connect keyboard')}
+            </button>
+          </section>
+        )}
         {error && (
-          <div className="notice error" role="alert">
+          <div className="notice bad" role="alert">
             <span>{error}</span>
-            <button type="button" onClick={() => setError('')}>Đóng</button>
+            <button type="button" onClick={() => setError('')}>{t('Đóng', 'Dismiss')}</button>
           </div>
         )}
         {busy && <p className="notice" role="status">{busy}…</p>}
         {device && definitions && !stored && (
           <div className="notice warn">
             <span>
-              <strong>{device.productName}</strong> (<code>{formatId(deviceId!)}</code>) chưa có file
-              định nghĩa. Tải file JSON của hãng lên, hoặc tra thử trong kho VIA.
+              <strong>{device.productName}</strong> (<code>{formatId(deviceId!)}</code>) {t(
+                'chưa có file định nghĩa. Tải file JSON của hãng lên, hoặc tra thử trong kho VIA.',
+                'has no definition yet. Upload the vendor’s JSON file, or look it up in the VIA library.',
+              )}
             </span>
-            <button type="button" disabled={!!busy} onClick={searchOfficial}>Tra kho VIA</button>
+            <button type="button" disabled={!!busy} onClick={searchOfficial}>{t('Tra kho VIA', 'Search VIA library')}</button>
           </div>
         )}
 
@@ -368,6 +446,10 @@ export function App() {
             kb={kb}
             layers={state?.layers}
             battery={battery}
+            devices={devices.map((d) => d.productName)}
+            deviceIndex={device ? devices.indexOf(device) : 0}
+            onDevice={(i) => setDevice(devices[i])}
+            onConnect={authorize}
             onReadBattery={readBattery}
           />
         )}
@@ -389,6 +471,7 @@ export function App() {
             kb={kb}
             state={state}
             light={light}
+            onPress={onPress}
             setKey={(layer, k, byte) => {
               const i = k.row * kb.definition.matrix.cols + k.col;
               change(
@@ -415,6 +498,7 @@ export function App() {
             values={state.values}
             choices={state.choices}
             light={kb.menus[+active.slice(4)].label === 'Lighting' ? light : undefined}
+            onPress={onPress}
             setValue={(id, address, value) =>
               change(
                 (s) => ({...s, values: {...s.values, [id]: value}}),
@@ -462,7 +546,7 @@ export function App() {
         </div>
       </main>
 
-      {dragging && <div className="drag-over">Thả file JSON để tải lên</div>}
-    </ThemeContext.Provider>
+      {dragging && <div className="drag-over">{t('Thả file JSON để tải lên', 'Drop the JSON file to upload')}</div>}
+    </ColorsContext.Provider>
   );
 }

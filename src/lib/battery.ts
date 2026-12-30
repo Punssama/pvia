@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import type {Keyboard} from './keyboard';
 
 /**
@@ -55,7 +56,10 @@ export const connectBattery = async (
   try {
     const server = await device.gatt!.connect();
     const service = await server.getPrimaryService('battery_service').catch(() => {
-      throw new Error(`${device.name ?? 'Thiết bị này'} không chia sẻ mức pin qua Bluetooth.`);
+      throw new Error(t(
+          `${device.name ?? 'Thiết bị này'} không chia sẻ mức pin qua Bluetooth.`,
+          `${device.name ?? 'This device'} does not share its battery level over Bluetooth.`,
+        ));
     });
     const level = await service.getCharacteristic('battery_level');
     const read = async () => update({level: (await level.readValue()).getUint8(0)});

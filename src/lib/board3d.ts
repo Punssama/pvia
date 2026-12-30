@@ -2,19 +2,18 @@ import type {VIAKey} from '@the-via/reader';
 import * as THREE from 'three';
 import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import {toHsl, type Light} from './light';
+import {LedSimulator} from './leds';
+import type {Light} from './light';
+import type {Colors} from './themes';
 
 export type KeyLook = {id: string; text: string; tone: 'selected' | 'pressed' | 'seen' | 'faded' | ''};
-export type Palette = Record<
-  'case' | 'alpha' | 'mod' | 'accent' | 'hot' | 'ink' | 'onAccent' | 'onHot',
-  string
->;
 
+const FRAME_MS = 16;
 const CAP = 0.5;
 const PX = 128;
 const PITCH = 1.12;
-/** Ngoài mục Đèn, ánh sáng chỉ gợi màu để không lấn át chữ. */
-const AMBIENT = 0.4;
+/** Ngoài mục Đèn, ánh sáng dịu bớt để không lấn át chữ. */
+const AMBIENT = 0.55;
 
 type Cap = {
   key: VIAKey;
@@ -56,9 +55,11 @@ export class BoardScene {
   private pitch = PITCH;
   private goal = {yaw: 0, pitch: PITCH};
   private waveAt = -10;
-  private palette!: Palette;
+  private palette!: Colors;
   private light?: Light;
-  private animateLight = false;
+  private leds: LedSimulator;
+  private still = 40_000;
+  private order: string[] = [];
   private showcase = false;
   private hovered?: Cap;
   private observer: ResizeObserver;
@@ -76,6 +77,8 @@ export class BoardScene {
     this.renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false; // chỉ tính lại bóng khi phím nhúc nhích
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     host.append(this.renderer.domElement);
 
@@ -100,6 +103,17 @@ export class BoardScene {
 
     this.buildCase();
     for (const {id, key} of keys) this.buildKey(id, key);
+    this.order = keys.map((k) => k.id);
+    // Vị trí LED suy từ vị trí phím, đưa về khung 224 x 64 của QMK
+    this.leds = new LedSimulator(
+      keys.map(({key: k}) => ({
+        x: Math.round(((k.x + k.w / 2) / width) * 224),
+        y: Math.round(((k.y + k.h / 2) / height) * 64),
+        row: k.row,
+        col: k.col,
+        mod: k.color !== 'alpha',
+      })),
+    );
 
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
@@ -175,7 +189,7 @@ export class BoardScene {
 
     // Ánh đèn nằm trên mặt vỏ, lọt ra qua khe giữa các phím
     const glow = this.track(new THREE.MeshBasicMaterial({transparent: true, opacity: 0, toneMapped: false}));
-    const pad = new THREE.Mesh(this.track(new THREE.PlaneGeometry(w + 0.12, h + 0.12)), glow);
+    const pad = new THREE.Mesh(this.track(new THREE.PlaneGeometry(w, h)), glow);
     pad.rotation.x = -Math.PI / 2;
     pad.position.set(group.position.x, -0.112, group.position.z);
     pivot.add(pad);
@@ -186,7 +200,7 @@ export class BoardScene {
     });
   }
 
-  setPalette(p: Palette) {
+  setPalette(p: Colors) {
     this.palette = p;
     this.caseMaterial.color.set(p.case);
     for (const c of this.caps.values()) {
@@ -206,10 +220,9 @@ export class BoardScene {
     }
   }
 
-  setLight(light: Light | undefined, animate: boolean) {
+  setLight(light: Light | undefined, showcase: boolean) {
     this.light = light;
-    this.showcase = animate;
-    this.animateLight = animate && !this.calm;
+    this.showcase = showcase;
     this.invalidate();
   }
 
@@ -239,10 +252,11 @@ export class BoardScene {
     const p = this.palette;
     const {tone, text} = c.look;
     const hot = tone === 'selected' || tone === 'pressed';
-    const base = p[c.key.color as 'alpha' | 'mod' | 'accent'];
+    const accent = c.key.color === 'accent';
+    const base = accent ? p.brand : p[c.key.color as 'alpha' | 'mod'];
     c.color.set(hot ? p.hot : base);
     if (tone === 'seen') c.color.lerp(new THREE.Color(p.hot), 0.4);
-    const ink = hot ? p.onHot : c.key.color === 'accent' ? p.onAccent : p.ink;
+    const ink = hot ? p.onHot : accent ? p.onBrand : p.ink;
     const alpha = tone === 'faded' ? 0.45 : 1;
     const signature = `${text}|${ink}|${alpha}`;
     if (signature === c.drawn) return;
@@ -257,7 +271,7 @@ export class BoardScene {
     ctx.textBaseline = 'middle';
     const lines = text.split('\n');
     let size = lines.length > 1 ? 36 : 40;
-    const font = () => (ctx.font = `500 ${size}px 'Be Vietnam Pro', system-ui, sans-serif`);
+    const font = () => (ctx.font = `700 ${size}px 'Nunito Variable', system-ui, sans-serif`);
     font();
     while (size > 13 && lines.some((l) => ctx.measureText(l).width > canvas.width - 6)) {
       size--;
@@ -357,6 +371,20 @@ export class BoardScene {
     }
   }
 
+  /** Phím vật lý vừa được nhấn, cho các hiệu ứng đèn phản ứng. */
+  hit(id: string) {
+    const i = this.order.indexOf(id);
+    if (i < 0) return;
+    this.leds.hit(i, performance.now());
+    this.invalidate();
+  }
+
+  /** Làm nổi một phím khi người dùng đi tới nó bằng bàn phím. */
+  focus(id?: string) {
+    this.hovered = id === undefined ? undefined : this.caps.get(id);
+    this.invalidate();
+  }
+
   private tick = (now: number) => {
     this.frame = 0;
     const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
@@ -378,7 +406,10 @@ export class BoardScene {
       else this[axis] = this.goal[axis];
     }
 
-    const glowing = this.light && this.light.mode !== 'off' && this.light.level > 0;
+    const {light, leds} = this;
+    // Người dùng chọn giảm chuyển động thì hiệu ứng đứng yên ở một khung hình
+    if (light && leds.update(this.calm ? (this.still += FRAME_MS) : time * 1000, light) && !this.calm) moving = true;
+    let led = 0;
     for (const c of this.caps.values()) {
       const down = c.look.tone === 'pressed' || c.look.tone === 'selected';
       const depth = c.look.tone === 'pressed' ? -0.2 : down ? -0.1 : c === this.hovered && this.onPick ? 0.05 : 0;
@@ -389,7 +420,10 @@ export class BoardScene {
 
       const wave = (time - this.waveAt - c.key.x * 0.018) / 0.3;
       if (wave < 1) moving = true;
+      const before = c.group.position.y;
       c.group.position.y = c.y - (wave > 0 && wave < 1 ? Math.sin(wave * Math.PI) * 0.18 : 0);
+
+      if (before !== c.group.position.y) this.renderer.shadowMap.needsUpdate = true;
 
       const m = c.material.color;
       if (Math.abs(m.r - c.color.r) + Math.abs(m.g - c.color.g) + Math.abs(m.b - c.color.b) > 0.004) {
@@ -397,17 +431,18 @@ export class BoardScene {
         moving = true;
       } else m.copy(c.color);
 
-      c.glow.opacity = glowing ? this.light!.level * (this.showcase ? 1 : AMBIENT) : 0;
-      if (glowing) {
-        const l = this.light!;
-        const t = this.animateLight ? time * (0.05 + l.speed * 0.5) : 0;
-        if (l.mode === 'rainbow') c.glow.color.setHSL((((c.key.x / this.width - t) % 1) + 1) % 1, 1, 0.55);
-        else c.glow.color.setHSL(...toHsl(l.hue, l.sat));
-        if (l.mode === 'breathing' && this.animateLight)
-          c.glow.opacity *= 0.55 + 0.45 * Math.sin(t * Math.PI * 4);
+      const [r, g, b] = light ? leds.rgb.subarray(led * 3, led * 3 + 3) : [0, 0, 0];
+      const power = (Math.max(r, g, b) / 255) * (this.showcase ? 1 : AMBIENT);
+      c.glow.opacity = power;
+      if (power > 0) {
+        const peak = Math.max(r, g, b);
+        c.glow.color.setRGB(r / peak, g / peak, b / peak, THREE.SRGBColorSpace);
+        c.material.emissive.copy(c.glow.color);
       }
+      // Ánh đèn hắt nhẹ lên thân phím
+      c.material.emissiveIntensity = power * (this.showcase ? 0.14 : 0.07);
+      led++;
     }
-    if (glowing && this.animateLight && this.light!.mode !== 'solid') moving = true;
     return moving;
   }
 

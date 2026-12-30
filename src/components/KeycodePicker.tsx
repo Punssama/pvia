@@ -1,11 +1,14 @@
-import {useMemo, useState} from 'react';
-import type {Keycodes} from '../lib/keycodes';
+import {Search} from 'lucide-react';
+import {useMemo, useState, type ReactNode} from 'react';
+import {t} from '../lib/i18n';
+import {groupLabel, type Keycodes} from '../lib/keycodes';
 
 type Props = {
   keycodes: Keycodes;
   current?: number;
   disabled: boolean;
   onPick: (byte: number) => void;
+  extra?: ReactNode;
 };
 
 /** Ô nhập mã tự do như LT(1,KC_SPC), dùng ở bảng chọn phím và trong menu của hãng. */
@@ -35,7 +38,7 @@ export function CodeInput({
       }}
     >
       <input
-        aria-label="Nhập mã phím"
+        aria-label={t('Nhập mã phím', 'Enter a keycode')}
         aria-invalid={bad}
         placeholder="LT(1,KC_SPC)"
         spellCheck={false}
@@ -45,14 +48,14 @@ export function CodeInput({
         onBlur={() => draft === '' && setDraft(undefined)}
       />
       <button type="submit" disabled={disabled || draft === undefined || byte === undefined}>
-        Gán mã
+        {t('Gán mã', 'Assign')}
       </button>
-      {bad && <span className="error-text">Không có mã này</span>}
+      {bad && <span className="error-text">{t('Không có mã này', 'No such keycode')}</span>}
     </form>
   );
 }
 
-export function KeycodePicker({keycodes, current, disabled, onPick}: Props) {
+export function KeycodePicker({keycodes, current, disabled, onPick, extra}: Props) {
   const [group, setGroup] = useState(keycodes.groups[0].id);
   const [query, setQuery] = useState('');
   const currentCode = current === undefined ? undefined : keycodes.toCode(current);
@@ -67,18 +70,22 @@ export function KeycodePicker({keycodes, current, disabled, onPick}: Props) {
   }, [keycodes, group, query]);
 
   return (
-    <section className="picker" aria-label="Bảng chọn phím">
+    <section className="picker" aria-label={t('Bảng chọn phím', 'Keycode picker')}>
       <div className="picker-bar">
-        <input
-          type="search"
-          placeholder="Tìm phím: volume, F13, layer…"
-          aria-label="Tìm phím"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <div className="search">
+          <Search size={18} />
+          <input
+            type="search"
+            placeholder={t('Tìm phím: volume, F13, layer…', 'Find a key: volume, F13, layer…')}
+            aria-label={t('Tìm phím', 'Find a key')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
         <CodeInput key={current} keycodes={keycodes} value={current} disabled={disabled} onSubmit={onPick} />
+        {extra}
       </div>
-      <div className="chips" role="tablist" aria-label="Nhóm phím">
+      <div className="chips" role="tablist" aria-label={t('Nhóm phím', 'Key groups')}>
         {keycodes.groups.map((g) => (
           <button
             key={g.id}
@@ -90,7 +97,7 @@ export function KeycodePicker({keycodes, current, disabled, onPick}: Props) {
               setQuery('');
             }}
           >
-            {g.label}
+            {groupLabel(g)}
           </button>
         ))}
       </div>
@@ -104,10 +111,10 @@ export function KeycodePicker({keycodes, current, disabled, onPick}: Props) {
             disabled={disabled}
             onClick={() => onPick(keycodes.toByte(k.code)!)}
           >
-            {k.name || 'Trống'}
+            {k.name || t('Trống', 'None')}
           </button>
         ))}
-        {!shown.length && <p className="muted">Không có phím nào khớp “{query}”.</p>}
+        {!shown.length && <p className="muted">{t('Không có phím nào khớp', 'No key matches')} “{query}”.</p>}
       </div>
     </section>
   );

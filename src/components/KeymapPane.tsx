@@ -3,8 +3,9 @@ import {useState} from 'react';
 import {visibleKeys} from '../lib/definitions';
 import type {Keyboard, KeyboardState} from '../lib/keyboard';
 import type {Light} from '../lib/light';
-import {Board} from './Board';
-import {keyId} from './KeyboardView';
+import {t} from '../lib/i18n';
+import {Board, keyId} from './Board';
+import {Switch} from './Switch';
 import {KeycodePicker} from './KeycodePicker';
 
 /** Phần đang sửa: chính phím đó, hoặc một chiều xoay của núm. */
@@ -14,11 +15,12 @@ type Props = {
   kb: Keyboard;
   state: KeyboardState;
   light?: Light;
+  onPress?: (listener: (id: string) => void) => () => void;
   setKey: (layer: number, key: VIAKey, byte: number) => void;
   setEncoder: (layer: number, id: number, clockwise: boolean, byte: number) => void;
 };
 
-export function KeymapPane({kb, state, light, setKey, setEncoder}: Props) {
+export function KeymapPane({kb, state, light, onPress, setKey, setEncoder}: Props) {
   const [layer, setLayer] = useState(0);
   const [selected, setSelected] = useState<VIAKey>();
   const [part, setPart] = useState<Part>('press');
@@ -49,66 +51,74 @@ export function KeymapPane({kb, state, light, setKey, setEncoder}: Props) {
 
   const current = selected && byteOf(selected, part);
   const parts: [Part, string][] = [
-    ['ccw', 'Xoay trái'],
-    ...(selected && selected.row >= 0 ? ([['press', 'Nhấn']] as [Part, string][]) : []),
-    ['cw', 'Xoay phải'],
+    ['ccw', t('Xoay trái', 'Turn left')],
+    ...(selected && selected.row >= 0 ? ([['press', t('Nhấn', 'Press')]] as [Part, string][]) : []),
+    ['cw', t('Xoay phải', 'Turn right')],
   ];
   const hasKnob = selected?.ei !== undefined && state.encoders[layer]?.[selected.ei] !== undefined;
 
   return (
     <>
-      <Board
-        wave={layer}
-        light={light}
-        controls={<>
+      <div className="page-head">
+        <h2>Keymap</h2>
         <div className="segmented" role="group" aria-label="Layer">
           <span>Layer</span>
           {state.layers.map((_, i) => (
-            <button key={i} type="button" aria-pressed={i === layer} onClick={() => setLayer(i)}>
+            <button key={i} type="button" aria-label={`Layer ${i}`} aria-pressed={i === layer} onClick={() => setLayer(i)}>
               {i}
             </button>
           ))}
         </div>
-        <label className="check">
-          <input type="checkbox" checked={advance} onChange={(e) => setAdvance(e.target.checked)} />
-          Gán xong tự sang phím kế
-        </label>
-        </>}
+      </div>
+
+      <Board
+        wave={layer}
+        light={light}
+        onPress={onPress}
         definition={definition}
         choices={state.choices}
         label={(k) => keycodes.label(byteOf(k))}
         title={(k) => keycodes.title(byteOf(k))}
-        className={(k) =>
-          [
-            selected && keyId(k) === keyId(selected) ? 'selected' : '',
-            byteOf(k) === 1 ? 'faded' : '',
-          ].join(' ')
+        tone={(k) =>
+          selected && keyId(k) === keyId(selected) ? 'selected' : byteOf(k) === 1 ? 'faded' : ''
         }
         onSelect={select}
       />
 
-      <div className="selection" aria-live="polite">
+      <div className="caption" aria-live="polite">
         {selected ? (
           <>
             {hasKnob && (
-              <div className="segmented" role="group" aria-label="Núm xoay">
+              <div className="segmented" role="group" aria-label={t('Núm xoay', 'Knob')}>
                 {parts.map(([p, name]) => (
                   <button key={p} type="button" aria-pressed={p === part} onClick={() => setPart(p)}>
-                    {name}: <b>{keycodes.label(byteOf(selected, p)).replace('\n', ' ') || 'Trống'}</b>
+                    {name}: <b>{keycodes.label(byteOf(selected, p)).replace('\n', ' ') || t('Trống', 'None')}</b>
                   </button>
                 ))}
               </div>
             )}
             <span>
-              Hiện tại: <code>{keycodes.title(current!)}</code>
+              {t('Hiện tại', 'Current')}: <code>{keycodes.title(current!)}</code>
             </span>
           </>
         ) : (
-          <span>Bấm vào một phím ở trên, rồi chọn chức năng mới ở dưới. Thay đổi được ghi ngay.</span>
+          <span>
+            {t(
+              'Bấm vào một phím ở trên, rồi chọn chức năng mới ở dưới. Thay đổi được ghi ngay.',
+              'Click a key above, then pick its new function below. Changes are saved right away.',
+            )}
+          </span>
         )}
       </div>
 
-      <KeycodePicker keycodes={keycodes} current={current} disabled={!selected} onPick={assign} />
+      <KeycodePicker keycodes={keycodes} current={current} disabled={!selected} onPick={assign}
+        extra={
+          <label className="check">
+            {t('Tự sang phím kế', 'Advance to next key')}
+            <Switch label={t('Gán xong tự sang phím kế', 'Advance to the next key after assigning')} checked={advance} onChange={setAdvance} />
+          </label>
+        }
+      />
     </>
   );
 }

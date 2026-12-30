@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import type {Transport} from './protocol';
 
 const USAGE_PAGE = 0xff60;
@@ -25,8 +26,10 @@ export const openDevice = async (device: HIDDevice): Promise<Transport> => {
       await device.open();
     } catch {
       throw new Error(
-        `Không mở được ${device.productName || 'bàn phím'}. ` +
-          'Đóng các tab VIA/Vial khác. Trên Linux, cần thêm udev rule cấp quyền hidraw (xem README).',
+        t(
+          `Không mở được ${device.productName}. Đóng các tab VIA/Vial khác. Trên Linux, cần thêm udev rule cấp quyền hidraw (xem README).`,
+          `Could not open ${device.productName}. Close other VIA/Vial tabs. On Linux you need a udev rule granting hidraw access (see the README).`,
+        ),
       );
     }
   }

@@ -1,9 +1,12 @@
 import {
-  BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning, Monitor, Moon, Plus, Sun, Usb,
+  BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning, Check, Moon, Palette, Sun,
   type LucideIcon,
 } from 'lucide-react';
+import {useRef} from 'react';
 import type {Battery} from '../lib/battery';
-import type {ThemeChoice} from '../lib/theme';
+import {t, type Lang} from '../lib/i18n';
+import {THEMES, type Tone} from '../lib/themes';
+import {Switch} from './Switch';
 
 export type Connection = {
   state: 'unsupported' | 'offline' | 'loading' | 'nodef' | 'silent' | 'online';
@@ -11,21 +14,26 @@ export type Connection = {
   latency?: number;
 };
 
-export const CONNECTION_TEXT: Record<Connection['state'], string> = {
-  unsupported: 'Trình duyệt không hỗ trợ',
-  offline: 'Chưa kết nối',
-  loading: 'Đang đọc cấu hình',
-  nodef: 'Thiếu file định nghĩa',
-  silent: 'Bàn phím không phản hồi',
-  online: 'Đã kết nối',
-};
+export const connectionText = (state: Connection['state']) =>
+  ({
+    unsupported: t('Trình duyệt không hỗ trợ', 'Browser not supported'),
+    offline: t('Chưa kết nối', 'Not connected'),
+    loading: t('Đang đọc cấu hình', 'Reading configuration'),
+    nodef: t('Thiếu file định nghĩa', 'Definition file missing'),
+    silent: t('Bàn phím không phản hồi', 'Keyboard not responding'),
+    online: t('Đã kết nối', 'Connected'),
+  })[state];
 
 export const batteryText = (b: Battery, online: boolean) => {
-  if (b.status === 'connecting') return 'Đang đọc pin';
-  if (b.status === 'lost') return 'Mất kết nối Bluetooth';
+  if (b.status === 'connecting') return t('Đang đọc pin', 'Reading battery');
+  if (b.status === 'lost') return t('Mất kết nối Bluetooth', 'Bluetooth disconnected');
   if (b.status === 'on')
-    return b.charge === 'charging' ? 'Đang sạc' : b.charge === 'discharging' ? 'Đang dùng pin' : 'Qua Bluetooth';
-  return online ? 'Không báo qua USB' : 'Chưa đọc được';
+    return b.charge === 'charging'
+      ? t('Đang sạc', 'Charging')
+      : b.charge === 'discharging'
+        ? t('Đang dùng pin', 'On battery')
+        : t('Pin qua Bluetooth', 'Battery over Bluetooth');
+  return online ? t('Pin: không báo qua USB', 'Battery: not reported over USB') : t('Pin: chưa đọc được', 'Battery: unknown');
 };
 
 export const batteryIcon = (b: Battery): LucideIcon => {
@@ -42,80 +50,98 @@ type Props = {
   onNavigate: (id: string) => void;
   connection: Connection;
   battery: Battery;
-  devices: string[];
-  deviceIndex: number;
-  onDevice: (index: number) => void;
-  onConnect: () => void;
-  choice: ThemeChoice;
-  onTheme: (c: ThemeChoice) => void;
+  themeId: string;
+  onTheme: (id: string) => void;
+  tone: Tone;
+  onTone: (tone: Tone) => void;
+  lang: Lang;
+  onLang: (lang: Lang) => void;
 };
-
-const THEMES: [ThemeChoice, string, LucideIcon][] = [
-  ['light', 'Sáng', Sun],
-  ['dark', 'Tối', Moon],
-  ['auto', 'Theo máy', Monitor],
-];
 
 export function Sidebar(p: Props) {
   const {connection, battery} = p;
-  const Icon = batteryIcon(battery);
-  const stale = battery.status === 'lost';
+  const popover = useRef<HTMLDivElement>(null);
+  const BatteryIcon = batteryIcon(battery);
+  const theme = THEMES.find((x) => x.id === p.themeId)!;
   return (
     <aside className="sidebar">
-      <div className="brand">
-        <img src="./icon.svg" alt="" width={28} height={28} />
-        <h1>My VIA</h1>
-      </div>
+      <h1>My VIA</h1>
 
-      <div className="status">
-        {p.devices.length > 1 ? (
-          <select aria-label="Bàn phím" value={p.deviceIndex} onChange={(e) => p.onDevice(+e.target.value)}>
-            {p.devices.map((d, i) => <option key={i} value={i}>{d}</option>)}
-          </select>
-        ) : (
-          <strong>{connection.name ?? 'Chưa có bàn phím'}</strong>
-        )}
-        <button type="button" className="status-row" onClick={() => p.onNavigate('device')}>
-          <Usb size={18} />
-          <span role="status">{CONNECTION_TEXT[connection.state]}</span>
-          <i className={`dot ${connection.state}`} />
-        </button>
-        <button type="button" className="status-row" onClick={() => p.onNavigate('device')}>
-          <Icon size={18} />
-          <span>{batteryText(battery, connection.state === 'online')}</span>
-          <b className={stale ? 'muted' : ''}>{battery.level === undefined ? '' : `${battery.level}%`}</b>
+      <nav aria-label={t('Mục', 'Sections')}>
+        {p.items.map(({id, name, icon: Icon}) => (
+          <button
+            key={id} type="button" aria-current={id === p.active ? 'page' : undefined}
+            onClick={() => p.onNavigate(id)}
+          >
+            <Icon size={19} /> {name}
+          </button>
+        ))}
+      </nav>
+
+      <div className="foot">
+        <button
+          type="button" className="status" aria-current={p.active === 'device' ? 'page' : undefined}
+          onClick={() => p.onNavigate('device')}
+        >
+          <strong>{connection.name ?? t('Chưa có bàn phím', 'No keyboard')}</strong>
+          <span role="status">
+            <i className={`dot ${connection.state}`} /> {connectionText(connection.state)}
+          </span>
+          {connection.state !== 'offline' && connection.state !== 'unsupported' || battery.level !== undefined ? (
+            <span>
+              <BatteryIcon size={17} />
+              {batteryText(battery, connection.state === 'online')}
+              {battery.level !== undefined && <b>{battery.level}%</b>}
+            </span>
+          ) : null}
           {battery.level !== undefined && (
             <span className={`meter ${battery.level <= 20 ? 'low' : ''} ${battery.charge ?? ''}`}>
               <i style={{width: `${battery.level}%`}} />
             </span>
           )}
         </button>
-        {connection.state !== 'unsupported' && (
-          <button type="button" className={connection.state === 'offline' ? 'primary' : ''} onClick={p.onConnect}>
-            <Plus size={16} /> {connection.state === 'offline' ? 'Kết nối bàn phím' : 'Thêm bàn phím'}
-          </button>
-        )}
-      </div>
+        <button type="button" className="theme-button" popoverTarget="themes">
+          <Palette size={19} /> {theme.name}
+        </button>
+        <div id="themes" ref={popover} popover="auto" className="themes" role="group" aria-label="Theme">
+          {THEMES.map((x) => {
+            const c = x[p.tone];
+            return (
+              <button
+                key={x.id} type="button" aria-pressed={x.id === p.themeId}
+                onClick={() => {
+                  p.onTheme(x.id);
+                  popover.current?.hidePopover();
+                }}
+              >
+                <span className="swatches" style={{background: c.bg}}>
+                  {[c.alpha, c.brand, c.hot].map((color) => <i key={color} style={{background: color}} />)}
+                </span>
+                {x.name}
+                {x.id === p.themeId && <Check size={16} />}
+              </button>
+            );
+          })}
+        </div>
 
-      <nav aria-label="Mục">
-        {p.items.map(({id, name, icon: I}) => (
-          <button
-            key={id} type="button" aria-current={id === p.active ? 'page' : undefined}
-            onClick={() => p.onNavigate(id)}
-          >
-            <I size={18} /> {name}
-          </button>
-        ))}
-      </nav>
-
-      <div className="themes" role="group" aria-label="Giao diện">
-        {THEMES.map(([id, name, I]) => (
-          <button key={id} type="button" aria-label={name} title={name} aria-pressed={p.choice === id} onClick={() => p.onTheme(id)}>
-            <I size={16} />
-          </button>
-        ))}
+        <div className="prefs">
+          <Switch
+            checked={p.tone === 'dark'} label={t('Giao diện tối', 'Dark mode')}
+            onChange={(on) => p.onTone(on ? 'dark' : 'light')}
+            off={<Sun size={15} />} on={<Moon size={15} />}
+          />
+          <div className="segmented" role="group" aria-label={t('Ngôn ngữ', 'Language')}>
+            {(['vi', 'en'] as const).map((l) => (
+              <button
+                key={l} type="button" lang={l} aria-label={l === 'vi' ? 'Tiếng Việt' : 'English'}
+                aria-pressed={p.lang === l} onClick={() => p.onLang(l)}
+              >
+                {l.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     </aside>
   );
 }
-

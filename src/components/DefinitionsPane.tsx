@@ -110,7 +110,7 @@ export function DefinitionsPane({definitions, results, activeId, onFiles, onDele
         )}
         <p className="muted">
           {t('File được kiểm tra và lưu ngay trong trình duyệt này, không gửi lên máy chủ nào.', 'Files are checked and stored in this browser only, never sent to a server.')}{' '}
-          <a href="https://github.com/Punssama/my-via">{t('Mã nguồn', 'Source code')} (GPL-3.0)</a>
+          <a href="https://github.com/Punssama/pvia">{t('Mã nguồn', 'Source code')} (GPL-3.0)</a>
         </p>
       </div>
       {shown && <Preview key={shown.id} item={shown} />}

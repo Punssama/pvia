@@ -60,11 +60,14 @@ Nunito cho giao diện, đơn cách của hệ thống cho mã phím.
 
 ## Chuyển động
 
+- **Màn hình chờ:** chữ P nhảy qua lại trên ba phím theo trọng lực và lò xo (`src/lib/hop.ts`). Chỉ dùng
+  khi chưa có bàn phím hoặc đang đọc cấu hình.
+
 Trang trượt lên 8px trong 0.25 giây, keycap lún theo quán tính. Người dùng bật giảm chuyển động thì tắt
 hết, đèn 3D đứng yên ở một khung hình.
 
 ## Không bao giờ
 
 1. Kẻ viền quanh khối hoặc giữa các dòng.
-2. Dùng `--hot` cho thứ gì khác ngoài phím đang chọn hoặc đang nhấn.
+2. Dùng `--hot` cho thứ gì khác ngoài phím đang chọn hoặc đang nhấn (kể cả phím ở màn hình chờ).
 3. Để hiệu ứng hay trang trí giành sự chú ý với bàn phím 3D.

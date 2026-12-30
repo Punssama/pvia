@@ -2,11 +2,12 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BackupPane} from './components/BackupPane';
 import {DefinitionsPane, type UploadResult} from './components/DefinitionsPane';
 import {
-  FileJson, HardDriveDownload, Keyboard as KeyboardIcon, LayoutTemplate, Lightbulb, SlidersHorizontal,
+  FileJson, HardDriveDownload, Keyboard as KeyboardIcon, LayoutTemplate, Lightbulb, Plug, SlidersHorizontal,
   SquareMousePointer, Workflow,
 } from 'lucide-react';
 import {Board} from './components/Board';
 import {DevicePane} from './components/DevicePane';
+import {Waiting} from './components/Waiting';
 import {Sidebar, type Connection, type NavItem} from './components/Sidebar';
 import {connectBattery, type Battery} from './lib/battery';
 import {readLight} from './lib/light';
@@ -59,7 +60,7 @@ export function App() {
   const [session, setSession] = useState<Session>();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const [tab, setTab] = useState('definitions');
+  const [tab, setTab] = useState('home');
   const [results, setResults] = useState<UploadResult[]>([]);
   const [dragging, setDragging] = useState(false);
   const [latency, setLatency] = useState<number | 'lost'>();
@@ -125,7 +126,7 @@ export function App() {
       });
       if (!current()) return;
       setSession({kb, state: kb.initial});
-      setTab((t) => (t === 'definitions' ? 'keymap' : t));
+      setTab((t) => (t === 'definitions' || t === 'home' ? 'keymap' : t));
     } catch (e) {
       if (current()) fail(e);
     } finally {
@@ -362,10 +363,21 @@ export function App() {
           {id: 'test', name: t('Thử phím', 'Key test'), icon: SquareMousePointer},
           {id: 'backup', name: t('Sao lưu', 'Backup'), icon: HardDriveDownload},
         ]
-      : []),
+      : [{id: 'home', name: t('Kết nối', 'Connect'), icon: Plug}]),
     {id: 'definitions', name: t('File định nghĩa', 'Definitions'), icon: FileJson},
   ];
-  const active = tab === 'device' || items.some((x) => x.id === tab) ? tab : 'definitions';
+  const known = tab === 'device' || items.some((x) => x.id === tab);
+  // Có bàn phím mà thiếu file định nghĩa thì đưa thẳng tới chỗ tải file
+  const active =
+    connection.state === 'nodef' && (!known || tab === 'home')
+      ? 'definitions'
+      : connection.state === 'loading' && stored && tab === 'definitions'
+        ? 'home' // vừa tải file xong, đang đọc bàn phím
+      : known
+        ? tab
+        : kb
+          ? 'keymap'
+          : 'home';
   const heading =
     items.find((x) => x.id === active)?.name ?? t('Thiết bị và pin', 'Device and battery');
 
@@ -391,7 +403,7 @@ export function App() {
 
       <main>
         <div className="page" key={active}>
-        {active !== 'keymap' && (
+        {active !== 'keymap' && active !== 'home' && (
           <div className="page-head">
             <h2>{heading}</h2>
           </div>
@@ -404,29 +416,13 @@ export function App() {
             )}
           </p>
         )}
-        {connection.state === 'offline' && (
-          <section className="welcome">
-            <div>
-              <h3>{t('Cắm bàn phím bằng cáp USB rồi kết nối', 'Plug in your keyboard over USB, then connect')}</h3>
-              <p className="muted">
-                {t(
-                  'Trình duyệt sẽ hỏi bạn chọn bàn phím. Lần sau trang tự nhận lại.',
-                  'Your browser will ask you to pick the keyboard. Next time it is recognized automatically.',
-                )}
-              </p>
-            </div>
-            <button type="button" className="primary" onClick={authorize}>
-              {t('Kết nối bàn phím', 'Connect keyboard')}
-            </button>
-          </section>
-        )}
         {error && (
           <div className="notice bad" role="alert">
             <span>{error}</span>
             <button type="button" onClick={() => setError('')}>{t('Đóng', 'Dismiss')}</button>
           </div>
         )}
-        {busy && <p className="notice" role="status">{busy}…</p>}
+        {busy && active !== 'home' && <p className="notice" role="status">{busy}…</p>}
         {device && definitions && !stored && (
           <div className="notice warn">
             <span>
@@ -439,6 +435,34 @@ export function App() {
           </div>
         )}
 
+        {active === 'home' &&
+          (connection.state === 'loading' ? (
+            <Waiting
+              title={device ? t(`Đang đọc ${device.productName}`, `Reading ${device.productName}`) : t('Đang mở', 'Opening')}
+              text={busy ? `${busy}…` : ''}
+            />
+          ) : connection.state === 'silent' ? (
+            <Waiting
+              title={t('Chưa đọc được bàn phím', 'Could not read the keyboard')}
+              text={t('Rút cáp ra cắm lại, đóng các tab VIA khác rồi thử lại.', 'Replug the cable, close other VIA tabs, then try again.')}
+            >
+              <button type="button" className="primary" onClick={() => void load()}>{t('Thử lại', 'Try again')}</button>
+            </Waiting>
+          ) : (
+            <Waiting
+              title={t('Đang chờ bàn phím của bạn', 'Waiting for your keyboard')}
+              text={t(
+                'Cắm bàn phím bằng cáp USB rồi bấm kết nối. Lần sau trang tự nhận lại.',
+                'Plug it in over USB, then connect. Next time it is recognized automatically.',
+              )}
+            >
+              {isSupported() && (
+                <button type="button" className="primary" onClick={authorize}>
+                  {t('Kết nối bàn phím', 'Connect keyboard')}
+                </button>
+              )}
+            </Waiting>
+          ))}
         {active === 'device' && (
           <DevicePane
             connection={connection}

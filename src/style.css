@@ -136,8 +136,6 @@ dd { font-weight: 700; font-variant-numeric: tabular-nums; }
 
 .notice { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 12px 20px; border-radius: 20px; background: var(--surface); }
 .notice > span { flex: 1 1 320px; }
-.welcome { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px 28px; padding: 26px 28px; border-radius: 26px; background: var(--surface); }
-.welcome > div { flex: 1 1 340px; display: grid; gap: 4px; }
 .notice.ok { background: var(--ok-tint); }
 .notice.warn { background: var(--warn-tint); }
 .notice.bad { background: var(--bad-tint); }
@@ -159,6 +157,15 @@ div[aria-live] > .notice + .notice { margin-top: 8px; }
 .codes p { grid-column: 1 / -1; }
 .codes button { min-height: 54px; padding: 5px; border-radius: 16px; font-size: 14px; line-height: 1.2; white-space: pre-line; overflow-wrap: anywhere; }
 .codes button.on { background: var(--hot); color: var(--on-hot); }
+
+.waiting { display: grid; justify-items: center; align-content: center; gap: 20px; min-height: min(calc(100vh - 110px), 720px); text-align: center; }
+.waiting > div { display: grid; gap: 8px; max-width: 46ch; min-height: 72px; }
+.waiting .primary { min-height: 50px; padding: 10px 30px; font-size: 17px; }
+.hop { width: min(460px, 100%); overflow: visible; }
+.hop-side { fill: color-mix(in srgb, var(--raised) 72%, #000); }
+.hop-top { fill: var(--raised); }
+.hop-light { fill: var(--hot); opacity: 0; }
+.hop-shadow { fill: #000; }
 
 .range { display: flex; align-items: center; gap: 14px; }
 .range input { width: 260px; max-width: 50vw; }

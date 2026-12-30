@@ -1,0 +1,61 @@
+# My VIA
+
+Trang web cấu hình bàn phím chạy firmware QMK/VIA, tải được file JSON định nghĩa của hãng lên.
+Mọi thứ chạy trong trình duyệt, không cần máy chủ.
+
+**Dùng ngay: https://punssama.github.io/my-via/**
+
+## Chạy
+
+```sh
+npm install
+npm run dev      # http://localhost:5173
+npm test
+npm run build    # ra thư mục dist/, đưa lên host tĩnh nào cũng được
+npm run deploy   # build và đưa lên GitHub Pages (nhánh gh-pages)
+```
+
+WebHID chỉ có trên Chrome, Edge, Opera, Brave bản máy tính, và chỉ chạy qua `https://` hoặc
+`localhost`.
+
+## Dùng
+
+1. Bấm **Kết nối bàn phím**, chọn bàn phím trong hộp thoại.
+2. Kéo file JSON của hãng vào trang. File khớp với bàn phím theo `vendorId` + `productId`.
+3. Sửa keymap, núm xoay, đèn, macro. Thay đổi có hiệu lực ngay; riêng macro cần bấm ghi.
+
+Trên Linux, nếu không mở được bàn phím, tạo `/etc/udev/rules.d/70-via.rules` (đổi `36b0` thành
+vendor ID của bạn), rồi chạy `sudo udevadm control --reload && sudo udevadm trigger`:
+
+```
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="36b0", TAG+="uaccess"
+```
+
+## Mã nguồn
+
+| File | Việc |
+| --- | --- |
+| `src/lib/definitions.ts` | Kiểm tra, chuyển đổi, lưu file JSON; tra kho usevia.app |
+| `src/lib/protocol.ts` | Giao thức VIA, gói 32 byte |
+| `src/lib/webhid.ts` | Tìm và mở bàn phím |
+| `src/lib/keyboard.ts` | Đọc trọn cấu hình, ghi lại khi khôi phục |
+| `src/lib/keycodes.ts` | Đổi qua lại giữa số và mã `KC_…` |
+| `src/lib/macros.ts` | Cú pháp macro |
+| `src/lib/menus.ts`, `expression.ts` | Menu đèn của hãng và điều kiện `showIf` |
+| `src/vendor/via/` | Chép từ the-via/app |
+
+Đọc thử từ bàn phím thật (chỉ đọc, không ghi):
+
+```sh
+VIA_HIDRAW=/dev/hidraw3 VIA_JSON=test/fixtures/cidoo-qk75.json npm test
+```
+
+## Chưa hỗ trợ
+
+- Chỉnh đèn với file định nghĩa v2 (keymap và macro vẫn dùng được).
+- Màu từng phím (`color-palette`), ràng buộc giữa các thanh trượt (`constraints`), nạp firmware.
+
+## Giấy phép
+
+GPL-3.0, vì dùng `@the-via/reader` và một phần mã của [the-via/app](https://github.com/the-via/app).
+Nếu công khai một bản sửa đổi, bạn phải công khai mã nguồn kèm theo.

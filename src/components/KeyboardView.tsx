@@ -2,7 +2,7 @@ import type {VIAKey} from '@the-via/reader';
 import type {CSSProperties} from 'react';
 import {visibleKeys, type Definition} from '../lib/definitions';
 
-type Props = {
+export type KeyboardViewProps = {
   definition: Definition;
   choices: number[];
   label: (key: VIAKey) => string;
@@ -15,7 +15,7 @@ const u = (n: number) => `calc(var(--u) * ${n})`;
 
 export const keyId = (k: VIAKey) => (k.row >= 0 ? `${k.row},${k.col}` : `e${k.ei}`);
 
-export function KeyboardView({definition, choices, label, title, className, onSelect}: Props) {
+export function KeyboardView({definition, choices, label, title, className, onSelect}: KeyboardViewProps) {
   const {width, height} = definition.layouts;
   return (
     <div className="board-wrap">

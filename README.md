@@ -31,6 +31,17 @@ vendor ID của bạn), rồi chạy `sudo udevadm control --reload && sudo udev
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="36b0", TAG+="uaccess"
 ```
 
+## Pin
+
+Giao thức VIA không có lệnh đọc pin. Trang đọc % pin qua Battery Service của Bluetooth, nên chỉ có
+số khi bàn phím đang nối Bluetooth với máy và trình duyệt bật Web Bluetooth:
+
+- Brave: `brave://flags/#brave-web-bluetooth-api`
+- Chrome trên Linux: `chrome://flags/#enable-web-bluetooth`
+
+Khi cắm cáp, mục **Thiết bị và pin** chỉ cách bấm phím xem pin có sẵn trên bàn phím (nếu hãng có khai
+báo).
+
 ## Mã nguồn
 
 | File | Việc |
@@ -41,6 +52,8 @@ KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="36b0", TAG+="uaccess"
 | `src/lib/keyboard.ts` | Đọc trọn cấu hình, ghi lại khi khôi phục |
 | `src/lib/keycodes.ts` | Đổi qua lại giữa số và mã `KC_…` |
 | `src/lib/macros.ts` | Cú pháp macro |
+| `src/lib/battery.ts` | Đọc pin qua Bluetooth, tìm phím xem pin của hãng |
+| `src/lib/board3d.ts`, `light.ts` | Bàn phím 3D (three.js) và mô phỏng đèn |
 | `src/lib/menus.ts`, `expression.ts` | Menu đèn của hãng và điều kiện `showIf` |
 | `src/vendor/via/` | Chép từ the-via/app |
 

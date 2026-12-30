@@ -1,7 +1,16 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {BackupPane} from './components/BackupPane';
 import {DefinitionsPane, type UploadResult} from './components/DefinitionsPane';
-import {KeyboardView} from './components/KeyboardView';
+import {
+  FileJson, HardDriveDownload, Keyboard as KeyboardIcon, LayoutTemplate, Lightbulb, SlidersHorizontal,
+  SquareMousePointer, Usb, Workflow,
+} from 'lucide-react';
+import {Board} from './components/Board';
+import {DevicePane} from './components/DevicePane';
+import {Sidebar, type Connection, type NavItem} from './components/Sidebar';
+import {connectBattery, type Battery} from './lib/battery';
+import {readLight} from './lib/light';
+import {ThemeContext, useThemeChoice} from './lib/theme';
 import {KeymapPane} from './components/KeymapPane';
 import {LayoutOptions} from './components/LayoutPane';
 import {MacroPane} from './components/MacroPane';
@@ -50,6 +59,10 @@ export function App() {
   const [tab, setTab] = useState('definitions');
   const [results, setResults] = useState<UploadResult[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [latency, setLatency] = useState<number | 'lost'>();
+  const [battery, setBattery] = useState<Battery>({status: 'idle'});
+  const stopBattery = useRef<() => void>(undefined);
+  const {theme, choice, setChoice} = useThemeChoice();
   const loadId = useRef(0);
 
   const deviceId = device && vendorProductId(device);
@@ -212,8 +225,60 @@ export function App() {
     });
   };
 
+  const readBattery = async () => {
+    setError('');
+    let previous = stopBattery.current;
+    try {
+      const stop = await connectBattery((patch) => {
+        previous?.();
+        previous = undefined;
+        setBattery((b) => ({...b, ...patch}));
+      });
+      if (stop) stopBattery.current = stop;
+    } catch (e) {
+      fail(e);
+    }
+  };
+
   const kb = session?.kb;
   const state = session?.state;
+
+  // Hỏi thăm bàn phím đều đặn để biết nó còn phản hồi không
+  useEffect(() => {
+    setLatency(undefined);
+    if (!kb) return;
+    let alive = true;
+    const ping = async () => {
+      if (document.hidden) return;
+      const start = performance.now();
+      const result = await kb.proto.protocolVersion().then(
+        () => Math.max(1, Math.round(performance.now() - start)),
+        () => 'lost' as const,
+      );
+      if (alive) setLatency(result);
+    };
+    void ping();
+    const timer = setInterval(ping, 5000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [kb]);
+
+  const light = useMemo(() => kb && state && readLight(kb.menus, state.values), [kb, state?.values]);
+  const connection: Connection = {
+    state: !isSupported()
+      ? 'unsupported'
+      : !device
+        ? 'offline'
+        : kb
+          ? latency === 'lost' ? 'silent' : 'online'
+          : busy || !definitions
+            ? 'loading'
+            : stored ? 'silent' : 'nodef',
+    name: device?.productName,
+    latency: typeof latency === 'number' ? latency : undefined,
+  };
   const replace = <T,>(list: T[], i: number, v: T) => list.map((x, j) => (j === i ? v : x));
 
   const restore = async (file: File) => {
@@ -231,53 +296,47 @@ export function App() {
     }
   };
 
-  const tabs: [string, string][] = [
+  const items: NavItem[] = [
     ...(kb && state
-      ? ([
-          ['keymap', 'Keymap'],
-          ...kb.menus.map((m, i) => [`menu${i}`, m.label === 'Lighting' ? 'Đèn' : (m.label ?? 'Cài đặt')]),
-          ...(state.macros.length ? [['macro', 'Macro']] : []),
-          ...(layoutOptions(kb.definition).length ? [['layout', 'Layout']] : []),
-          ['test', 'Thử phím'],
-          ['backup', 'Sao lưu'],
-        ] as [string, string][])
+      ? [
+          {id: 'keymap', name: 'Keymap', icon: KeyboardIcon},
+          ...kb.menus.map((m, i) =>
+            m.label === 'Lighting'
+              ? {id: `menu${i}`, name: 'Đèn', icon: Lightbulb}
+              : {id: `menu${i}`, name: m.label ?? 'Cài đặt', icon: SlidersHorizontal},
+          ),
+          ...(state.macros.length ? [{id: 'macro', name: 'Macro', icon: Workflow}] : []),
+          ...(layoutOptions(kb.definition).length
+            ? [{id: 'layout', name: 'Layout', icon: LayoutTemplate}]
+            : []),
+          {id: 'test', name: 'Thử phím', icon: SquareMousePointer},
+          {id: 'backup', name: 'Sao lưu', icon: HardDriveDownload},
+        ]
       : []),
-    ['definitions', 'File định nghĩa'],
+    {id: 'definitions', name: 'File định nghĩa', icon: FileJson},
+    {id: 'device', name: 'Thiết bị và pin', icon: Usb},
   ];
-  const active = tabs.some(([id]) => id === tab) ? tab : 'definitions';
+  const active = items.some((x) => x.id === tab) ? tab : 'definitions';
 
   return (
-    <>
-      <header>
-        <h1>My VIA</h1>
-        <nav aria-label="Mục">
-          {tabs.map(([id, name]) => (
-            <button key={id} type="button" aria-current={id === active ? 'page' : undefined} onClick={() => setTab(id)}>
-              {name}
-            </button>
-          ))}
-        </nav>
-        <div className="device">
-          {devices.length > 1 ? (
-            <select
-              aria-label="Bàn phím"
-              value={device ? devices.indexOf(device) : ''}
-              onChange={(e) => setDevice(devices[+e.target.value])}
-            >
-              {devices.map((d, i) => <option key={i} value={i}>{d.productName}</option>)}
-            </select>
-          ) : (
-            device && <span className="online">{device.productName}</span>
-          )}
-          {isSupported() && (
-            <button type="button" className={device ? '' : 'primary'} onClick={authorize}>
-              {device ? 'Thêm bàn phím' : 'Kết nối bàn phím'}
-            </button>
-          )}
-        </div>
-      </header>
+    <ThemeContext.Provider value={theme}>
+      <Sidebar
+        items={items}
+        active={active}
+        onNavigate={setTab}
+        connection={connection}
+        battery={battery}
+        devices={devices.map((d) => d.productName)}
+        deviceIndex={device ? devices.indexOf(device) : 0}
+        onDevice={(i) => setDevice(devices[i])}
+        onConnect={authorize}
+        choice={choice}
+        onTheme={setChoice}
+      />
 
       <main>
+        <div className="page" key={active}>
+        <h2 className="page-title">{items.find((x) => x.id === active)!.name}</h2>
         {!isSupported() && (
           <p className="notice warn">
             Trình duyệt này không có WebHID nên không nói chuyện được với bàn phím. Dùng Chrome, Edge,
@@ -302,6 +361,16 @@ export function App() {
           </div>
         )}
 
+        {active === 'device' && (
+          <DevicePane
+            connection={connection}
+            id={deviceId === undefined ? undefined : formatId(deviceId)}
+            kb={kb}
+            layers={state?.layers}
+            battery={battery}
+            onReadBattery={readBattery}
+          />
+        )}
         {active === 'definitions' && definitions && (
           <DefinitionsPane
             definitions={definitions}
@@ -319,6 +388,7 @@ export function App() {
           <KeymapPane
             kb={kb}
             state={state}
+            light={light}
             setKey={(layer, k, byte) => {
               const i = k.row * kb.definition.matrix.cols + k.col;
               change(
@@ -343,6 +413,8 @@ export function App() {
             kb={kb}
             menu={kb.menus[+active.slice(4)]}
             values={state.values}
+            choices={state.choices}
+            light={kb.menus[+active.slice(4)].label === 'Lighting' ? light : undefined}
             setValue={(id, address, value) =>
               change(
                 (s) => ({...s, values: {...s.values, [id]: value}}),
@@ -367,7 +439,7 @@ export function App() {
         )}
         {kb && state && active === 'layout' && (
           <>
-            <KeyboardView definition={kb.definition} choices={state.choices} label={() => ''} />
+            <Board definition={kb.definition} choices={state.choices} label={() => ''} />
             <div className="pane narrow">
               <LayoutOptions
                 definition={kb.definition}
@@ -387,9 +459,10 @@ export function App() {
             onLoad={restore}
           />
         )}
+        </div>
       </main>
 
       {dragging && <div className="drag-over">Thả file JSON để tải lên</div>}
-    </>
+    </ThemeContext.Provider>
   );
 }

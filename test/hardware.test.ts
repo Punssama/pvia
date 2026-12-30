@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import {describe, expect, it} from 'vitest';
 import {parseDefinition} from '../src/lib/definitions';
+import {findBatteryKey} from '../src/lib/battery';
 import {Keyboard} from '../src/lib/keyboard';
 import {ViaProtocol, type Transport} from '../src/lib/protocol';
 
@@ -43,6 +44,7 @@ describe.skipIf(!path)('phần cứng thật', () => {
     console.log('núm', kb.initial.encoders.map((r) => r[0]?.map((b) => kb.keycodes.toCode(b))));
     console.log('đèn', Object.entries(kb.initial.values).map(([k, v]) => [k, v.slice(0, 2)]));
     console.log('macro', kb.initial.macros.filter(Boolean).length, '/', kb.initial.macros.length);
+    console.log('phím xem pin', findBatteryKey(kb, kb.initial.layers));
     expect(kb.initial.layers[0].some((b) => b > 0)).toBe(true);
   });
 });

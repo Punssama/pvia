@@ -11,6 +11,8 @@ import {
   type Control,
   type MenuNode,
 } from '../lib/menus';
+import {toCss as css, type Light} from '../lib/light';
+import {Board} from './Board';
 import {CodeInput} from './KeycodePicker';
 
 type Props = {
@@ -21,13 +23,6 @@ type Props = {
 
 const Color = ({value, onChange}: {value: number[]; onChange: (v: number[]) => void}) => {
   const [h, s] = value;
-  const css = (hue: number, sat: number) => {
-    // HSV (V = 100%) sang HSL
-    const S = sat / 255;
-    const L = 1 - S / 2;
-    const sl = L === 1 ? 0 : (1 - L) / Math.min(L, 1 - L);
-    return `hsl(${(hue / 255) * 360} ${sl * 100}% ${L * 100}%)`;
-  };
   const hues = Array.from({length: 13}, (_, i) => css((i / 12) * 255, 255)).join(',');
   return (
     <div className="color">
@@ -133,10 +128,27 @@ function Nodes({nodes, ...rest}: Props & {nodes: (MenuNode | Control)[]}) {
   });
 }
 
-export function MenuPane({menu, ...props}: Props & {menu: MenuNode}) {
+export function MenuPane({
+  menu,
+  light,
+  choices,
+  ...props
+}: Props & {menu: MenuNode; light?: Light; choices: number[]}) {
   return (
-    <div className="pane narrow">
-      <Nodes nodes={menu.content} {...props} />
-    </div>
+    <>
+      {light && (
+        <Board
+          definition={props.kb.definition}
+          choices={choices}
+          label={() => ''}
+          light={light}
+          animateLight
+          controls={<span className="muted">Bản 3D mô phỏng gần đúng màu và độ sáng.</span>}
+        />
+      )}
+      <div className="pane narrow">
+        <Nodes nodes={menu.content} {...props} />
+      </div>
+    </>
   );
 }

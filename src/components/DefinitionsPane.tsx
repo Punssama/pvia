@@ -2,7 +2,7 @@ import {useRef, useState} from 'react';
 import {downloadJson} from '../lib/backup';
 import {definitionName, layoutOptions, visibleKeys, type StoredDefinition} from '../lib/definitions';
 import {formatId} from '../lib/webhid';
-import {KeyboardView} from './KeyboardView';
+import {Board} from './Board';
 import {LayoutOptions} from './LayoutPane';
 
 export type UploadResult = {file: string; ok: boolean; lines: string[]};
@@ -21,14 +21,16 @@ function Preview({item}: {item: StoredDefinition}) {
   const d = item.definition;
   return (
     <section className="preview">
-      <div className="toolbar">
-        <h2>{definitionName(d)}</h2>
-        <label className="check">
-          <input type="checkbox" checked={matrix} onChange={(e) => setMatrix(e.target.checked)} />
-          Hiện vị trí hàng, cột
-        </label>
-      </div>
-      <KeyboardView
+      <Board
+        controls={
+          <>
+            <h2>{definitionName(d)}</h2>
+            <label className="check">
+              <input type="checkbox" checked={matrix} onChange={(e) => setMatrix(e.target.checked)} />
+              Hiện vị trí hàng, cột
+            </label>
+          </>
+        }
         definition={d}
         choices={choices}
         label={(k) => (matrix ? (k.row >= 0 ? `${k.row},${k.col}` : `e${k.ei}`) : '')}

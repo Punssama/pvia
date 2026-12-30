@@ -1,0 +1,427 @@
+import type {VIAKey} from '@the-via/reader';
+import * as THREE from 'three';
+import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import {toHsl, type Light} from './light';
+
+export type KeyLook = {id: string; text: string; tone: 'selected' | 'pressed' | 'seen' | 'faded' | ''};
+export type Palette = Record<
+  'case' | 'alpha' | 'mod' | 'accent' | 'hot' | 'ink' | 'onAccent' | 'onHot',
+  string
+>;
+
+const CAP = 0.5;
+const PX = 128;
+const PITCH = 1.12;
+/** Ngoài mục Đèn, ánh sáng chỉ gợi màu để không lấn át chữ. */
+const AMBIENT = 0.4;
+
+type Cap = {
+  key: VIAKey;
+  group: THREE.Group;
+  material: THREE.MeshStandardMaterial;
+  legend: THREE.MeshBasicMaterial;
+  canvas: HTMLCanvasElement;
+  glow: THREE.MeshBasicMaterial;
+  look: KeyLook;
+  drawn: string;
+  y: number;
+  color: THREE.Color;
+};
+
+/** Keycap: hộp bo góc, thu nhỏ dần lên trên. */
+const capGeometry = (w: number, h: number) => {
+  const g = new RoundedBoxGeometry(w - 0.06, CAP, h - 0.06, 4, 0.09);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = (p.getY(i) + CAP / 2) / CAP;
+    p.setX(i, p.getX(i) * (1 - (t * 0.2) / w));
+    p.setZ(i, p.getZ(i) * (1 - (t * 0.2) / h));
+  }
+  return g;
+};
+
+/** Cảnh 3D của bàn phím. Chỉ vẽ lại khi có gì thay đổi để không tốn pin máy. */
+export class BoardScene {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(15, 1, 1, 250);
+  private board = new THREE.Group();
+  private caps = new Map<string, Cap>();
+  private targets: THREE.Object3D[] = [];
+  private caseMaterial = new THREE.MeshStandardMaterial({roughness: 0.55, metalness: 0.25});
+  private frame = 0;
+  private last = 0;
+  private yaw = 0;
+  private pitch = PITCH;
+  private goal = {yaw: 0, pitch: PITCH};
+  private waveAt = -10;
+  private palette!: Palette;
+  private light?: Light;
+  private animateLight = false;
+  private showcase = false;
+  private hovered?: Cap;
+  private observer: ResizeObserver;
+  private disposables: {dispose(): void}[] = [];
+  private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  onPick?: (key: VIAKey) => void;
+  onHover?: (key?: VIAKey) => void;
+
+  constructor(
+    private host: HTMLElement,
+    keys: {id: string; key: VIAKey}[],
+    private width: number,
+    private height: number,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({antialias: true, alpha: true});
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    host.append(this.renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const room = new RoomEnvironment();
+    const env = pmrem.fromScene(room, 0.04);
+    room.dispose();
+    pmrem.dispose();
+    this.scene.environment = env.texture;
+    this.scene.environmentIntensity = 0.55;
+    this.disposables.push(env, this.caseMaterial);
+
+    const sun = new THREE.DirectionalLight(0xffffff, 1.9);
+    sun.position.set(-width * 0.35, 11, -height * 0.9);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const reach = width / 2 + 2;
+    Object.assign(sun.shadow.camera, {left: -reach, right: reach, top: reach, bottom: -reach, far: 40});
+    sun.shadow.normalBias = 0.03;
+    sun.shadow.radius = 5;
+    this.scene.add(sun, this.board);
+
+    this.buildCase();
+    for (const {id, key} of keys) this.buildKey(id, key);
+
+    this.observer = new ResizeObserver(() => this.resize());
+    this.observer.observe(host);
+    this.listen();
+    this.resize();
+  }
+
+  private track<T extends {dispose(): void}>(x: T): T {
+    this.disposables.push(x);
+    return x;
+  }
+
+  private buildCase() {
+    const outer = new THREE.Mesh(
+      this.track(new RoundedBoxGeometry(this.width + 0.7, 0.8, this.height + 0.7, 5, 0.22)),
+      this.caseMaterial,
+    );
+    outer.position.y = -0.52;
+    outer.receiveShadow = true;
+    this.board.add(outer);
+  }
+
+  private buildKey(id: string, key: VIAKey) {
+    const {x, y, w, h, r, rx, ry} = key;
+    const group = new THREE.Group();
+    const pivot = new THREE.Group();
+    // Xoay quanh (rx, ry) như trong file định nghĩa; trục y của VIA là trục z ở đây
+    pivot.position.set(rx - this.width / 2, 0, ry - this.height / 2);
+    pivot.rotation.y = (-r * Math.PI) / 180;
+    group.position.set(x + w / 2 - rx, 0, y + h / 2 - ry);
+    pivot.add(group);
+    this.board.add(pivot);
+
+    const material = this.track(new THREE.MeshStandardMaterial({roughness: 0.62}));
+    const add = (geometry: THREE.BufferGeometry, dx = 0, dz = 0) => {
+      const mesh = new THREE.Mesh(this.track(geometry), material);
+      mesh.position.set(dx, CAP / 2, dz);
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.userData.id = id;
+      group.add(mesh);
+      this.targets.push(mesh);
+    };
+    const knob = key.ei !== undefined;
+    let top = CAP;
+    if (knob) {
+      top = 0.78;
+      const ring = new THREE.CylinderGeometry(0.41, 0.45, top, 48);
+      ring.translate(0, top / 2 - CAP / 2, 0);
+      add(ring);
+    } else {
+      add(capGeometry(w, h));
+      if (key.w2 !== undefined || key.h2 !== undefined) {
+        const w2 = key.w2 ?? w;
+        const h2 = key.h2 ?? h;
+        add(capGeometry(w2, h2), (key.x2 ?? 0) + (w2 - w) / 2, (key.y2 ?? 0) + (h2 - h) / 2);
+      }
+    }
+
+    const canvas = document.createElement('canvas');
+    const [lw, lh] = knob ? [0.72, 0.72] : [w - 0.3, h - 0.3];
+    canvas.width = Math.round(lw * PX);
+    canvas.height = Math.round(lh * PX);
+    const texture = this.track(new THREE.CanvasTexture(canvas));
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    const legend = this.track(
+      new THREE.MeshBasicMaterial({map: texture, transparent: true, toneMapped: false}),
+    );
+    const plane = new THREE.Mesh(this.track(new THREE.PlaneGeometry(lw, lh)), legend);
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.y = top + 0.004;
+    group.add(plane);
+
+    // Ánh đèn nằm trên mặt vỏ, lọt ra qua khe giữa các phím
+    const glow = this.track(new THREE.MeshBasicMaterial({transparent: true, opacity: 0, toneMapped: false}));
+    const pad = new THREE.Mesh(this.track(new THREE.PlaneGeometry(w + 0.12, h + 0.12)), glow);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(group.position.x, -0.112, group.position.z);
+    pivot.add(pad);
+
+    this.caps.set(id, {
+      key, group, material, legend, canvas, glow, drawn: '', y: 0,
+      look: {id, text: '', tone: ''}, color: new THREE.Color(),
+    });
+  }
+
+  setPalette(p: Palette) {
+    this.palette = p;
+    this.caseMaterial.color.set(p.case);
+    for (const c of this.caps.values()) {
+      this.restyle(c);
+      c.material.color.copy(c.color);
+    }
+    this.invalidate();
+  }
+
+  setKeys(looks: KeyLook[]) {
+    for (const look of looks) {
+      const cap = this.caps.get(look.id);
+      if (!cap || (cap.look.text === look.text && cap.look.tone === look.tone)) continue;
+      cap.look = look;
+      this.restyle(cap);
+      this.invalidate();
+    }
+  }
+
+  setLight(light: Light | undefined, animate: boolean) {
+    this.light = light;
+    this.showcase = animate;
+    this.animateLight = animate && !this.calm;
+    this.invalidate();
+  }
+
+  /** Các phím nhún xuống lần lượt từ trái sang phải, dùng khi đổi layer. */
+  wave() {
+    if (this.calm) return;
+    this.waveAt = performance.now() / 1000;
+    this.invalidate();
+  }
+
+  resetView() {
+    this.goal = {yaw: 0, pitch: PITCH};
+    this.invalidate();
+  }
+
+  /** Vẽ lại chữ khi font đã tải xong. */
+  redraw() {
+    for (const c of this.caps.values()) {
+      c.drawn = '';
+      this.restyle(c);
+    }
+    this.invalidate();
+  }
+
+  private restyle(c: Cap) {
+    if (!this.palette) return;
+    const p = this.palette;
+    const {tone, text} = c.look;
+    const hot = tone === 'selected' || tone === 'pressed';
+    const base = p[c.key.color as 'alpha' | 'mod' | 'accent'];
+    c.color.set(hot ? p.hot : base);
+    if (tone === 'seen') c.color.lerp(new THREE.Color(p.hot), 0.4);
+    const ink = hot ? p.onHot : c.key.color === 'accent' ? p.onAccent : p.ink;
+    const alpha = tone === 'faded' ? 0.45 : 1;
+    const signature = `${text}|${ink}|${alpha}`;
+    if (signature === c.drawn) return;
+    c.drawn = signature;
+
+    const {canvas} = c;
+    const ctx = canvas.getContext('2d')!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = ink;
+    ctx.globalAlpha = alpha;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const lines = text.split('\n');
+    let size = lines.length > 1 ? 36 : 40;
+    const font = () => (ctx.font = `500 ${size}px 'Be Vietnam Pro', system-ui, sans-serif`);
+    font();
+    while (size > 13 && lines.some((l) => ctx.measureText(l).width > canvas.width - 6)) {
+      size--;
+      font();
+    }
+    lines.forEach((l, i) =>
+      ctx.fillText(l, canvas.width / 2, canvas.height / 2 + (i - (lines.length - 1) / 2) * size * 1.12),
+    );
+    c.legend.map!.needsUpdate = true;
+  }
+
+  private listen() {
+    const el = this.renderer.domElement;
+    const ray = new THREE.Raycaster();
+    let drag: {x: number; y: number; yaw: number; pitch: number; moved: boolean} | undefined;
+    const at = (e: PointerEvent) => {
+      const b = el.getBoundingClientRect();
+      ray.setFromCamera(
+        new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2),
+        this.camera,
+      );
+      const id = ray.intersectObjects(this.targets, false)[0]?.object.userData.id;
+      return id === undefined ? undefined : this.caps.get(id);
+    };
+    const hover = (c?: Cap) => {
+      if (c === this.hovered) return;
+      this.hovered = c;
+      el.style.cursor = c && this.onPick ? 'pointer' : 'grab';
+      this.onHover?.(c?.key);
+      this.invalidate();
+    };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      drag = {x: e.clientX, y: e.clientY, ...this.goal, moved: false};
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag) return hover(at(e));
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      this.goal.yaw = THREE.MathUtils.clamp(drag.yaw + dx * 0.004, -0.7, 0.7);
+      this.goal.pitch = THREE.MathUtils.clamp(drag.pitch + dy * 0.004, 0.45, 1.5);
+      this.invalidate();
+    });
+    el.addEventListener('pointerup', (e) => {
+      const click = drag && !drag.moved;
+      drag = undefined;
+      const cap = click ? at(e) : undefined;
+      if (cap) this.onPick?.(cap.key);
+    });
+    el.addEventListener('pointercancel', () => (drag = undefined));
+    el.addEventListener('pointerleave', () => hover());
+    el.addEventListener('dblclick', (e) => !at(e as PointerEvent) && this.resetView());
+  }
+
+  private resize() {
+    const {clientWidth: w, clientHeight: h} = this.host;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.draw();
+  }
+
+  /** Lùi máy quay vừa đủ để cả bàn phím nằm trong khung. */
+  private aim() {
+    const {yaw, pitch, camera} = this;
+    const dir = new THREE.Vector3(
+      Math.sin(-yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch),
+    );
+    const x = this.width / 2 + 0.4;
+    const z = this.height / 2 + 0.4;
+    const corners = [-x, x].flatMap((a) => [-z, z].flatMap((b) => [-0.9, 0.6].map((c) => [a, c, b])));
+    const v = new THREE.Vector3();
+    let near = 4;
+    let far = 190;
+    for (let i = 0; i < 18; i++) {
+      const d = (near + far) / 2;
+      camera.position.copy(dir).multiplyScalar(d);
+      camera.lookAt(0, -0.1, 0);
+      camera.updateMatrixWorld();
+      const fits = corners.every(([a, b, c]) => {
+        v.set(a, b, c).project(camera);
+        return Math.abs(v.x) < 0.97 && Math.abs(v.y) < 0.93;
+      });
+      if (fits) far = d;
+      else near = d;
+    }
+  }
+
+  private invalidate() {
+    if (!this.frame) {
+      this.last = performance.now();
+      this.frame = requestAnimationFrame(this.tick);
+    }
+  }
+
+  private tick = (now: number) => {
+    this.frame = 0;
+    const dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
+    this.last = now;
+    if (this.step(now / 1000, this.calm ? 10 : dt)) {
+      this.frame = requestAnimationFrame(this.tick);
+    }
+    this.draw();
+  };
+
+  /** Tiến các chuyển động một bước. Trả về true nếu còn phải chạy tiếp. */
+  private step(time: number, dt: number): boolean {
+    let moving = false;
+    const ease = 1 - Math.exp(-dt * 16);
+    for (const axis of ['yaw', 'pitch'] as const) {
+      const gap = this.goal[axis] - this[axis];
+      this[axis] += gap * ease;
+      if (Math.abs(gap) > 0.0005) moving = true;
+      else this[axis] = this.goal[axis];
+    }
+
+    const glowing = this.light && this.light.mode !== 'off' && this.light.level > 0;
+    for (const c of this.caps.values()) {
+      const down = c.look.tone === 'pressed' || c.look.tone === 'selected';
+      const depth = c.look.tone === 'pressed' ? -0.2 : down ? -0.1 : c === this.hovered && this.onPick ? 0.05 : 0;
+      const gap = depth - c.y;
+      c.y += gap * ease;
+      if (Math.abs(gap) > 0.001) moving = true;
+      else c.y = depth;
+
+      const wave = (time - this.waveAt - c.key.x * 0.018) / 0.3;
+      if (wave < 1) moving = true;
+      c.group.position.y = c.y - (wave > 0 && wave < 1 ? Math.sin(wave * Math.PI) * 0.18 : 0);
+
+      const m = c.material.color;
+      if (Math.abs(m.r - c.color.r) + Math.abs(m.g - c.color.g) + Math.abs(m.b - c.color.b) > 0.004) {
+        m.lerp(c.color, ease);
+        moving = true;
+      } else m.copy(c.color);
+
+      c.glow.opacity = glowing ? this.light!.level * (this.showcase ? 1 : AMBIENT) : 0;
+      if (glowing) {
+        const l = this.light!;
+        const t = this.animateLight ? time * (0.05 + l.speed * 0.5) : 0;
+        if (l.mode === 'rainbow') c.glow.color.setHSL((((c.key.x / this.width - t) % 1) + 1) % 1, 1, 0.55);
+        else c.glow.color.setHSL(...toHsl(l.hue, l.sat));
+        if (l.mode === 'breathing' && this.animateLight)
+          c.glow.opacity *= 0.55 + 0.45 * Math.sin(t * Math.PI * 4);
+      }
+    }
+    if (glowing && this.animateLight && this.light!.mode !== 'solid') moving = true;
+    return moving;
+  }
+
+  private draw() {
+    this.aim();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.frame);
+    this.observer.disconnect();
+    this.disposables.forEach((d) => d.dispose());
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+    this.renderer.domElement.remove();
+  }
+}

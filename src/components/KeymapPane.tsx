@@ -2,7 +2,9 @@ import type {VIAKey} from '@the-via/reader';
 import {useState} from 'react';
 import {visibleKeys} from '../lib/definitions';
 import type {Keyboard, KeyboardState} from '../lib/keyboard';
-import {KeyboardView, keyId} from './KeyboardView';
+import type {Light} from '../lib/light';
+import {Board} from './Board';
+import {keyId} from './KeyboardView';
 import {KeycodePicker} from './KeycodePicker';
 
 /** Phần đang sửa: chính phím đó, hoặc một chiều xoay của núm. */
@@ -11,11 +13,12 @@ type Part = 'press' | 'ccw' | 'cw';
 type Props = {
   kb: Keyboard;
   state: KeyboardState;
+  light?: Light;
   setKey: (layer: number, key: VIAKey, byte: number) => void;
   setEncoder: (layer: number, id: number, clockwise: boolean, byte: number) => void;
 };
 
-export function KeymapPane({kb, state, setKey, setEncoder}: Props) {
+export function KeymapPane({kb, state, light, setKey, setEncoder}: Props) {
   const [layer, setLayer] = useState(0);
   const [selected, setSelected] = useState<VIAKey>();
   const [part, setPart] = useState<Part>('press');
@@ -54,7 +57,10 @@ export function KeymapPane({kb, state, setKey, setEncoder}: Props) {
 
   return (
     <>
-      <div className="toolbar">
+      <Board
+        wave={layer}
+        light={light}
+        controls={<>
         <div className="segmented" role="group" aria-label="Layer">
           <span>Layer</span>
           {state.layers.map((_, i) => (
@@ -67,9 +73,7 @@ export function KeymapPane({kb, state, setKey, setEncoder}: Props) {
           <input type="checkbox" checked={advance} onChange={(e) => setAdvance(e.target.checked)} />
           Gán xong tự sang phím kế
         </label>
-      </div>
-
-      <KeyboardView
+        </>}
         definition={definition}
         choices={state.choices}
         label={(k) => keycodes.label(byteOf(k))}

@@ -7,6 +7,9 @@ import {Keyboard} from '../src/lib/keyboard';
 import {Keycodes} from '../src/lib/keycodes';
 import {decodeMacros, encodeMacros, MacroSyntaxError} from '../src/lib/macros';
 import {ViaProtocol} from '../src/lib/protocol';
+import {parseCharge} from '../src/lib/battery';
+import {readLight} from '../src/lib/light';
+import {resolveMenus} from '../src/lib/menus';
 import {FakeKeyboard} from './fake-keyboard';
 
 const fixture = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8');
@@ -145,5 +148,26 @@ describe('bàn phím giả lập', () => {
     await expect(proto.protocolVersion()).rejects.toThrow(/không trả lời/);
     fake.send = send;
     expect(await proto.protocolVersion()).toBe(12);
+  });
+});
+
+describe('đèn và pin', () => {
+  const menus = resolveMenus(qk75.definition, 12);
+  const values = (effect: number) => ({
+    id_qmk_rgb_matrix_brightness: [100], id_qmk_rgb_matrix_effect: [effect],
+    id_qmk_rgb_matrix_effect_speed: [255], id_qmk_rgb_matrix_color: [10, 200],
+  });
+  it('đọc trạng thái đèn từ menu của hãng', () => {
+    expect(readLight(menus, values(0))?.mode).toBe('off');
+    expect(readLight(menus, values(5))).toEqual({mode: 'breathing', hue: 10, sat: 200, level: 0.5, speed: 1});
+    expect(readLight(menus, values(17))?.mode).toBe('rainbow');
+    expect(readLight([], {})).toBeUndefined();
+  });
+  it('đọc trạng thái sạc chuẩn Bluetooth', () => {
+    const v = (...b: number[]) => new DataView(Uint8Array.from(b).buffer);
+    expect(parseCharge(v(0, 0b0100011, 0))).toBe('charging');
+    expect(parseCharge(v(0, 0b1000001, 0))).toBe('discharging');
+    expect(parseCharge(v(0, 1, 0))).toBeUndefined();
+    expect(parseCharge(v(0))).toBeUndefined();
   });
 });

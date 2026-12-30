@@ -1,7 +1,7 @@
 import type {VIAKey} from '@the-via/reader';
 import {RotateCcw} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
-import type {BoardScene, KeyLook} from '../lib/board3d';
+import type {BoardScene, KeyLook, LayerWave} from '../lib/board3d';
 import {visibleKeys, type Definition} from '../lib/definitions';
 import {t} from '../lib/i18n';
 import type {Light} from '../lib/light';
@@ -19,8 +19,8 @@ type Props = {
   light?: Light;
   /** Đèn sáng hết cỡ, dùng ở mục Đèn */
   showcase?: boolean;
-  /** Đổi giá trị này thì các phím nhún một lượt */
-  wave?: number;
+  /** Lần đổi layer gần nhất; `id` mới thì các phím lật sang chữ mới theo sóng */
+  wave?: LayerWave;
   /** Báo mỗi khi có phím vật lý được nhấn. Trả về hàm huỷ đăng ký. */
   onPress?: (listener: (id: string) => void) => () => void;
 };
@@ -71,17 +71,18 @@ export function Board(props: Props) {
     if (scene) scene.onPick = interactive ? (k) => latest.current.onSelect?.(k) : undefined;
   }, [scene, interactive]);
   useEffect(() => scene?.setPalette(colors), [scene, colors]);
+  const lastWave = useRef(wave?.id);
   useEffect(() => {
-    scene?.setKeys(keys.map((k) => ({id: keyId(k), text: label(k), tone: tone?.(k) ?? ''})));
+    if (!scene) return;
+    scene.setKeys(
+      keys.map((k) => ({id: keyId(k), text: label(k), tone: tone?.(k) ?? ''})),
+      wave?.id !== lastWave.current ? wave : undefined,
+    );
+    lastWave.current = wave?.id;
   });
   const lightKey = JSON.stringify(light);
   useEffect(() => scene?.setLight(light, !!showcase), [scene, lightKey, showcase]);
   useEffect(() => (scene && onPress ? onPress((id) => scene.hit(id)) : undefined), [scene, onPress]);
-  const lastWave = useRef(wave);
-  useEffect(() => {
-    if (lastWave.current !== wave) scene?.wave();
-    lastWave.current = wave;
-  }, [scene, wave]);
 
   return (
     <div className="stage">

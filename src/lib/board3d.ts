@@ -6,11 +6,18 @@ import {LedSimulator} from './leds';
 import type {Light} from './light';
 import type {Colors} from './themes';
 
+/** Đổi layer: sóng toả từ phím Fn (hoặc từ mép nếu layer không có phím riêng). */
+export type LayerWave = {id: number; origin?: string; up: boolean};
+
 export type KeyLook = {id: string; text: string; tone: 'selected' | 'pressed' | 'seen' | 'faded' | ''};
 
 const FRAME_MS = 16;
 const CAP = 0.5;
 const PX = 128;
+/** Giây để một phím lật trọn vòng, và để sóng đi qua một đơn vị phím */
+const FLIP = 0.52;
+const SPREAD = 0.034;
+const LIFT = 0.72;
 const PITCH = 1.12;
 /** Ngoài mục Đèn, ánh sáng dịu bớt để không lấn át chữ. */
 const AMBIENT = 0.55;
@@ -18,11 +25,19 @@ const AMBIENT = 0.55;
 type Cap = {
   key: VIAKey;
   group: THREE.Group;
+  /** Phần lật được, gốc ở tâm keycap */
+  body: THREE.Group;
+  mid: number;
   material: THREE.MeshStandardMaterial;
   legend: THREE.MeshBasicMaterial;
   canvas: HTMLCanvasElement;
   glow: THREE.MeshBasicMaterial;
   look: KeyLook;
+  /** Diện mạo mới, thay vào khi mặt phím đang úp */
+  next?: KeyLook;
+  flipAt?: number;
+  swapped: boolean;
+  rippleAt: number;
   drawn: string;
   y: number;
   color: THREE.Color;
@@ -54,7 +69,8 @@ export class BoardScene {
   private yaw = 0;
   private pitch = PITCH;
   private goal = {yaw: 0, pitch: PITCH};
-  private waveAt = -10;
+  private flipSign = 1;
+  private flash = new THREE.Color();
   private palette!: Colors;
   private light?: Light;
   private leds: LedSimulator;
@@ -139,6 +155,12 @@ export class BoardScene {
   private buildKey(id: string, key: VIAKey) {
     const {x, y, w, h, r, rx, ry} = key;
     const group = new THREE.Group();
+    const body = new THREE.Group();
+    group.add(body);
+    const knob = key.ei !== undefined;
+    const top = knob ? 0.78 : CAP;
+    const mid = top / 2;
+    body.position.y = mid;
     const pivot = new THREE.Group();
     // Xoay quanh (rx, ry) như trong file định nghĩa; trục y của VIA là trục z ở đây
     pivot.position.set(rx - this.width / 2, 0, ry - this.height / 2);
@@ -150,16 +172,13 @@ export class BoardScene {
     const material = this.track(new THREE.MeshStandardMaterial({roughness: 0.62}));
     const add = (geometry: THREE.BufferGeometry, dx = 0, dz = 0) => {
       const mesh = new THREE.Mesh(this.track(geometry), material);
-      mesh.position.set(dx, CAP / 2, dz);
+      mesh.position.set(dx, CAP / 2 - mid, dz);
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.id = id;
-      group.add(mesh);
+      body.add(mesh);
       this.targets.push(mesh);
     };
-    const knob = key.ei !== undefined;
-    let top = CAP;
     if (knob) {
-      top = 0.78;
       const ring = new THREE.CylinderGeometry(0.41, 0.45, top, 48);
       ring.translate(0, top / 2 - CAP / 2, 0);
       add(ring);
@@ -184,8 +203,8 @@ export class BoardScene {
     );
     const plane = new THREE.Mesh(this.track(new THREE.PlaneGeometry(lw, lh)), legend);
     plane.rotation.x = -Math.PI / 2;
-    plane.position.y = top + 0.004;
-    group.add(plane);
+    plane.position.y = top - mid + 0.004;
+    body.add(plane);
 
     // Ánh đèn nằm trên mặt vỏ, lọt ra qua khe giữa các phím
     const glow = this.track(new THREE.MeshBasicMaterial({transparent: true, opacity: 0, toneMapped: false}));
@@ -195,7 +214,7 @@ export class BoardScene {
     pivot.add(pad);
 
     this.caps.set(id, {
-      key, group, material, legend, canvas, glow, drawn: '', y: 0,
+      key, group, body, mid, material, legend, canvas, glow, drawn: '', y: 0, swapped: false, rippleAt: -10,
       look: {id, text: '', tone: ''}, color: new THREE.Color(),
     });
   }
@@ -203,6 +222,7 @@ export class BoardScene {
   setPalette(p: Colors) {
     this.palette = p;
     this.caseMaterial.color.set(p.case);
+    this.flash.set(p.brand);
     for (const c of this.caps.values()) {
       this.restyle(c);
       c.material.color.copy(c.color);
@@ -210,26 +230,85 @@ export class BoardScene {
     this.invalidate();
   }
 
-  setKeys(looks: KeyLook[]) {
+  /** Cập nhật chữ và trạng thái phím. Có `wave` thì phím nào đổi chữ sẽ lật để đổi. */
+  setKeys(looks: KeyLook[], wave?: LayerWave) {
+    const from = wave && !this.calm ? this.waveDistance(wave) : undefined;
+    const now = performance.now() / 1000;
+    if (wave) this.flipSign = wave.up ? -1 : 1;
     for (const look of looks) {
       const cap = this.caps.get(look.id);
-      if (!cap || (cap.look.text === look.text && cap.look.tone === look.tone)) continue;
-      cap.look = look;
+      if (!cap) continue;
+      const goal = cap.next ?? cap.look;
+      const changed = goal.text !== look.text || goal.tone !== look.tone;
+      if (from) {
+        const start = now + from(cap.key) * SPREAD;
+        cap.rippleAt = start;
+        if (changed && goal.text !== look.text) {
+          cap.next = look;
+          // Đang lật dở thì để lật xong rồi mới lật tiếp
+          if (cap.flipAt === undefined) {
+            cap.flipAt = start;
+            cap.swapped = false;
+          }
+          this.invalidate();
+          continue;
+        }
+        this.invalidate();
+      }
+      if (!changed) continue;
+      if (cap.next) {
+        // Đang chờ lật: chữ cũ giữ nguyên, màu chọn hoặc nhấn thì phản hồi ngay
+        cap.next = look;
+        const hot = look.tone === 'selected' || look.tone === 'pressed';
+        cap.look = {...cap.look, tone: hot ? look.tone : cap.look.tone === 'faded' ? 'faded' : ''};
+      } else cap.look = look;
       this.restyle(cap);
       this.invalidate();
     }
   }
 
+  private waveDistance({origin, up}: LayerWave) {
+    const source = origin === undefined ? undefined : this.caps.get(origin)?.key;
+    const center = (k: VIAKey) => [k.x + k.w / 2, k.y + k.h / 2];
+    if (!source) return (k: VIAKey) => (up ? center(k)[0] : this.width - center(k)[0]);
+    const [ox, oy] = center(source);
+    return (k: VIAKey) => {
+      const [x, y] = center(k);
+      return Math.hypot(x - ox, y - oy);
+    };
+  }
+
+  /** Lật phím. Trả về độ sáng của vệt sóng tại phím này (0-1). */
+  private flip(c: Cap, time: number): number {
+    if (c.flipAt === undefined) return 0;
+    const p = (time - c.flipAt) / FLIP;
+    if (p <= 0) return 0;
+    if (p >= 0.5 && !c.swapped) {
+      c.swapped = true;
+      if (c.next) {
+        c.look = c.next;
+        c.next = undefined;
+        this.restyle(c);
+      }
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    if (p >= 1) {
+      c.body.rotation.x = 0;
+      c.body.position.y = c.mid;
+      c.flipAt = c.next ? time : undefined;
+      c.swapped = false;
+      if (!c.next) c.rippleAt = time; // đáp xuống thì lún nhẹ
+      return 0;
+    }
+    const turn = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) ** 2;
+    c.body.rotation.x = this.flipSign * turn * Math.PI * 2;
+    c.body.position.y = c.mid + Math.sin(p * Math.PI) * LIFT;
+    return Math.sin(p * Math.PI);
+  }
+
   setLight(light: Light | undefined, showcase: boolean) {
     this.light = light;
     this.showcase = showcase;
-    this.invalidate();
-  }
-
-  /** Các phím nhún xuống lần lượt từ trái sang phải, dùng khi đổi layer. */
-  wave() {
-    if (this.calm) return;
-    this.waveAt = performance.now() / 1000;
     this.invalidate();
   }
 
@@ -344,9 +423,9 @@ export class BoardScene {
     const dir = new THREE.Vector3(
       Math.sin(-yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch),
     );
-    const x = this.width / 2 + 0.4;
+    const x = this.width / 2 + 0.4; // chừa chỗ phía trên cho phím đang lật
     const z = this.height / 2 + 0.4;
-    const corners = [-x, x].flatMap((a) => [-z, z].flatMap((b) => [-0.9, 0.6].map((c) => [a, c, b])));
+    const corners = [-x, x].flatMap((a) => [-z, z].flatMap((b) => [-0.9, 0.85].map((c) => [a, c, b])));
     const v = new THREE.Vector3();
     let near = 4;
     let far = 190;
@@ -418,10 +497,12 @@ export class BoardScene {
       if (Math.abs(gap) > 0.001) moving = true;
       else c.y = depth;
 
-      const wave = (time - this.waveAt - c.key.x * 0.018) / 0.3;
+      const flash = this.flip(c, time);
+      if (c.flipAt !== undefined) moving = true;
+      const wave = (time - c.rippleAt) / 0.26;
       if (wave < 1) moving = true;
       const before = c.group.position.y;
-      c.group.position.y = c.y - (wave > 0 && wave < 1 ? Math.sin(wave * Math.PI) * 0.18 : 0);
+      c.group.position.y = c.y - (wave > 0 && wave < 1 ? Math.sin(wave * Math.PI) * 0.09 : 0);
 
       if (before !== c.group.position.y) this.renderer.shadowMap.needsUpdate = true;
 
@@ -441,6 +522,11 @@ export class BoardScene {
       }
       // Ánh đèn hắt nhẹ lên thân phím
       c.material.emissiveIntensity = power * (this.showcase ? 0.14 : 0.07);
+      if (flash > 0) {
+        if (power <= 0) c.material.emissive.copy(this.flash);
+        else c.material.emissive.lerp(this.flash, flash);
+        c.material.emissiveIntensity += flash * 0.22;
+      }
       led++;
     }
     return moving;

@@ -2,6 +2,7 @@ import type {VIAKey} from '@the-via/reader';
 import {useState} from 'react';
 import {visibleKeys} from '../lib/definitions';
 import type {Keyboard, KeyboardState} from '../lib/keyboard';
+import type {LayerWave} from '../lib/board3d';
 import type {Light} from '../lib/light';
 import {t} from '../lib/i18n';
 import {Board, keyId} from './Board';
@@ -22,6 +23,7 @@ type Props = {
 
 export function KeymapPane({kb, state, light, onPress, setKey, setEncoder}: Props) {
   const [layer, setLayer] = useState(0);
+  const [wave, setWave] = useState<LayerWave>();
   const [selected, setSelected] = useState<VIAKey>();
   const [part, setPart] = useState<Part>('press');
   const [advance, setAdvance] = useState(false);
@@ -32,6 +34,21 @@ export function KeymapPane({kb, state, light, onPress, setKey, setEncoder}: Prop
     p === 'press' && k.row >= 0
       ? state.layers[l][k.row * cols + k.col]
       : (state.encoders[l]?.[k.ei!]?.[p === 'cw' ? 1 : 0] ?? 0);
+
+  /** Phím dùng để vào layer này, ví dụ MO(2) hay LT(2,KC_SPC). */
+  const layerKey = (target: number) => {
+    const opens = new RegExp(`^(MO|TG|TT|TO|OSL|LT|LM|DF)\\(${target}\\b`);
+    const key = visibleKeys(definition, state.choices).find(
+      (k) => k.row >= 0 && state.layers.some((_, l) => l !== target && opens.test(keycodes.toCode(byteOf(k, 'press', l)))),
+    );
+    return key && keyId(key);
+  };
+  const changeLayer = (next: number) => {
+    if (next === layer) return;
+    // Về layer 0 thì sóng toả từ phím vừa "nhả"
+    setWave({id: (wave?.id ?? 0) + 1, origin: layerKey(next || layer), up: next > layer});
+    setLayer(next);
+  };
 
   const select = (k: VIAKey) => {
     setSelected(k);
@@ -64,7 +81,7 @@ export function KeymapPane({kb, state, light, onPress, setKey, setEncoder}: Prop
         <div className="segmented" role="group" aria-label="Layer">
           <span>Layer</span>
           {state.layers.map((_, i) => (
-            <button key={i} type="button" aria-label={`Layer ${i}`} aria-pressed={i === layer} onClick={() => setLayer(i)}>
+            <button key={i} type="button" aria-label={`Layer ${i}`} aria-pressed={i === layer} onClick={() => changeLayer(i)}>
               {i}
             </button>
           ))}
@@ -72,7 +89,7 @@ export function KeymapPane({kb, state, light, onPress, setKey, setEncoder}: Prop
       </div>
 
       <Board
-        wave={layer}
+        wave={wave}
         light={light}
         onPress={onPress}
         definition={definition}

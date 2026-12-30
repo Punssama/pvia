@@ -113,6 +113,7 @@ export const layoutOptions = (d: Definition) =>
       : {name: label[0], choices: label.slice(1), toggle: false},
   );
 
+// Giữ tên cũ của trang để không mất file người dùng đã lưu
 const DB = 'my-via';
 const STORE = 'definitions';
 

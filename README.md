@@ -1,4 +1,4 @@
-# My VIA
+# P_VIA
 
 Trang web cấu hình bàn phím chạy firmware QMK/VIA, tải được file JSON định nghĩa của hãng lên.
 Mọi thứ chạy trong trình duyệt, không cần máy chủ.

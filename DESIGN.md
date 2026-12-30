@@ -1,4 +1,4 @@
-# Thiết kế My VIA: hướng "Êm"
+# Thiết kế P_VIA: hướng "Êm"
 
 Chọn ngày 2026-12-30. Cảm giác: thư giãn, gọn, hiện đại. Bàn phím 3D là nhân vật chính, phần còn lại
 lùi về sau.
@@ -21,6 +21,12 @@ màu trong component. Theme mặc định: Catppuccin.
 
 `test/themes.test.ts` bắt buộc chữ đạt tương phản 4.5:1 ở mọi theme. Thêm theme mới thì phải qua test
 này.
+
+## Tên và logo
+
+Tên viết là **P_VIA**. Logo là chữ P dày như một keycap, lòng chữ là chữ V. Trong trang, logo lấy màu
+`--brand` của theme (`src/components/Logo.tsx`); icon tab và icon cài đặt dùng bản Catppuccin cố định
+trong `public/`.
 
 ## Chữ
 

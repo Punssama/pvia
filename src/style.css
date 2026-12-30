@@ -62,7 +62,10 @@ input[type='range']:active::-webkit-slider-thumb { transform: scale(1.12); }
 /* Khung trang */
 #root { display: grid; grid-template-columns: 264px minmax(0, 1fr); min-height: 100vh; }
 .sidebar { position: sticky; top: 14px; height: calc(100vh - 28px); margin: 14px 0 14px 14px; padding: 22px 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; background: var(--surface); border-radius: 26px; }
-.sidebar h1 { padding: 0 14px; }
+.sidebar h1 { display: flex; align-items: center; gap: 10px; padding: 0 12px; }
+.logo .top { fill: var(--brand); }
+.logo .side { fill: color-mix(in srgb, var(--brand) 68%, #000); }
+.logo .cut { fill: none; stroke: var(--on-brand); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
 nav { display: grid; gap: 4px; }
 nav button, .theme-button { justify-content: flex-start; gap: 13px; padding: 9px 14px; background: none; color: var(--muted); white-space: nowrap; }
 nav button:hover:not([aria-current]), .theme-button:hover:not(:disabled) { background: color-mix(in srgb, var(--raised) 55%, transparent); color: var(--ink); }

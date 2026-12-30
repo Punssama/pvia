@@ -6,6 +6,7 @@ import {useRef} from 'react';
 import type {Battery} from '../lib/battery';
 import {t, type Lang} from '../lib/i18n';
 import {THEMES, type Tone} from '../lib/themes';
+import {Logo} from './Logo';
 import {Switch} from './Switch';
 
 export type Connection = {
@@ -65,7 +66,9 @@ export function Sidebar(p: Props) {
   const theme = THEMES.find((x) => x.id === p.themeId)!;
   return (
     <aside className="sidebar">
-      <h1>My VIA</h1>
+      <h1>
+        <Logo /> P_VIA
+      </h1>
 
       <nav aria-label={t('Mục', 'Sections')}>
         {p.items.map(({id, name, icon: Icon}) => (

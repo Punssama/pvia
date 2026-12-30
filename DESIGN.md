@@ -60,7 +60,7 @@ Nunito cho giao diện, đơn cách của hệ thống cho mã phím.
 
 ## Chuyển động
 
-- **Màn hình chờ:** chữ P nhảy qua lại trên ba phím theo trọng lực và lò xo (`src/lib/hop.ts`). Chỉ dùng
+- **Màn hình chờ:** chữ P nhảy qua lại trên bốn phím P, V, I, A theo trọng lực và lò xo (`src/lib/hop.ts`). Chỉ dùng
   khi chưa có bàn phím hoặc đang đọc cấu hình.
 
 Trang trượt lên 8px trong 0.25 giây, keycap lún theo quán tính. Người dùng bật giảm chuyển động thì tắt

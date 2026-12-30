@@ -161,10 +161,12 @@ div[aria-live] > .notice + .notice { margin-top: 8px; }
 .waiting { display: grid; justify-items: center; align-content: center; gap: 20px; min-height: min(calc(100vh - 110px), 720px); text-align: center; }
 .waiting > div { display: grid; gap: 8px; max-width: 46ch; min-height: 72px; }
 .waiting .primary { min-height: 50px; padding: 10px 30px; font-size: 17px; }
-.hop { width: min(460px, 100%); overflow: visible; }
+.hop { width: min(500px, 100%); overflow: visible; }
 .hop-side { fill: color-mix(in srgb, var(--raised) 72%, #000); }
 .hop-top { fill: var(--raised); }
-.hop-light { fill: var(--hot); opacity: 0; }
+.hop-letter { fill: var(--ink); font-size: 27px; font-weight: 800; text-anchor: middle; dominant-baseline: central; }
+.hop-light, .hop-light .hop-letter { fill: var(--hot); }
+.hop-light { opacity: 0; }
 .hop-shadow { fill: #000; }
 
 .range { display: flex; align-items: center; gap: 14px; }

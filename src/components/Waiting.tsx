@@ -2,12 +2,16 @@ import {useEffect, useRef, type ReactNode} from 'react';
 import {Hop} from '../lib/hop';
 import {LogoShape} from './Logo';
 
-const SPOTS = [75, 200, 325];
-const FLOOR = 196;
-const KEY = {w: 96, h: 40};
-const SIZE = 1.7;
+const LETTERS = ['P', 'V', 'I', 'A'];
+const SPOTS = [62, 170, 278, 386];
+/** Giữa mặt trên của phím, nơi chân chữ P chạm xuống */
+const FLOOR = 172;
+const KEY = {w: 94, top: 40, front: 44};
+const SIZE = 1.3;
+/** Giữa chân chữ P trong khung vẽ của logo */
+const FOOT = '-21.5 -57';
 
-/** Chữ P của logo nhảy qua lại trên ba phím. */
+/** Chữ P của logo nhảy qua lại trên bốn phím P, V, I, A. */
 function HoppingLogo() {
   const svg = useRef<SVGSVGElement>(null);
   useEffect(() => {
@@ -21,7 +25,7 @@ function HoppingLogo() {
     const draw = () => {
       body.setAttribute(
         'transform',
-        `translate(${hop.x} ${FLOOR - hop.y}) rotate(${hop.tilt}) scale(${SIZE * hop.scaleX} ${SIZE * hop.scaleY}) translate(-34 -59)`,
+        `translate(${hop.x} ${FLOOR - hop.y}) rotate(${hop.tilt}) scale(${SIZE * hop.scaleX} ${SIZE * hop.scaleY}) translate(${FOOT})`,
       );
       hop.keys.forEach((k, i) => {
         keys[i].setAttribute('transform', `translate(0 ${k.x})`);
@@ -30,8 +34,8 @@ function HoppingLogo() {
       // Bóng chỉ rơi trên mặt phím, nhạt và nhỏ dần khi P bay cao
       const gap = Math.min(...SPOTS.map((s) => Math.abs(s - hop.x)));
       const near = Math.max(0, 1 - gap / 34) * Math.max(0.25, 1 - Math.max(0, hop.y) / 110);
-      shadow.setAttribute('cx', String(hop.x));
-      shadow.setAttribute('rx', String(12 + 18 * near));
+      shadow.setAttribute('cx', String(hop.x + 8));
+      shadow.setAttribute('rx', String(10 + 16 * near));
       shadow.style.opacity = String(near * 0.3);
     };
     draw();
@@ -50,15 +54,23 @@ function HoppingLogo() {
   }, []);
 
   return (
-    <svg ref={svg} className="hop" viewBox="0 0 400 250" aria-hidden="true">
-      {SPOTS.map((x) => (
-        <g key={x} className="hop-key">
-          <rect className="hop-side" x={x - KEY.w / 2} y={FLOOR - 6} width={KEY.w} height={KEY.h} rx={14} />
-          <rect className="hop-top" x={x - KEY.w / 2} y={FLOOR - 6} width={KEY.w} height={KEY.h - 10} rx={14} />
-          <rect className="hop-light" x={x - KEY.w / 2} y={FLOOR - 6} width={KEY.w} height={KEY.h - 10} rx={14} />
-        </g>
-      ))}
-      <ellipse className="hop-shadow" cy={FLOOR + 1} ry={4} />
+    <svg ref={svg} className="hop" viewBox="0 0 448 248" aria-hidden="true">
+      {SPOTS.map((x, i) => {
+        const face = {x: x - KEY.w / 2, y: FLOOR - KEY.top / 2, width: KEY.w, rx: 15};
+        const legend = {x, y: FLOOR + KEY.top / 2 + KEY.front / 2 + 1};
+        return (
+          <g key={x} className="hop-key">
+            <rect className="hop-side" {...face} height={KEY.top + KEY.front} />
+            <rect className="hop-top" {...face} height={KEY.top} />
+            <text className="hop-letter" {...legend}>{LETTERS[i]}</text>
+            <g className="hop-light">
+              <rect {...face} height={KEY.top} />
+              <text className="hop-letter" {...legend}>{LETTERS[i]}</text>
+            </g>
+          </g>
+        );
+      })}
+      <ellipse className="hop-shadow" cy={FLOOR + 1} ry={5} />
       <g className="hop-body">
         <LogoShape />
       </g>

@@ -46,7 +46,7 @@ export class Hop {
 
   /** Co giãn giữ nguyên thể tích: cao lên thì hẹp lại. */
   get scaleY() {
-    return Math.min(1.35, Math.max(0.6, 1 + this.body.x));
+    return Math.min(1.35, Math.max(0.72, 1 + this.body.x));
   }
   get scaleX() {
     return 1 / this.scaleY;
